@@ -79,19 +79,21 @@ flowchart LR
   - At 80 MHz, L2 consumes only `1.7–6.1%` CPU (`45.3–47.9 nJ/pulse` illustrative STM32L4-class estimate), while pure-software 5 MSPS capture saturates 80 MHz during peak burst (`106.3%` @ 80 MHz / `53.1%` @ 160 MHz).
 - **FPGA RTL Layer 1 accelerator (`rtl/hemopulse_l1_accel.v`):**
   - Offloading Layer 1 to a tiny zero-DSP Verilog-2001 pipeline (II=1 sample-pair/clock) solves the 80 MHz capture bottleneck cleanly.
-  - Synthesized out-of-context on **Artix-7 (`xc7a35ticsg324-1L`, Arty A7)** via Vivado 2026.2: **`1,639` Slice LUTs (`7.88%`)**, **`942` FFs (`2.26%`)**, **`0` DSPs**, **`0` BRAMs**, **post-synth `Fmax = 68.52 MHz` (`13.7×` over 5 MSPS)**.
+  - Synthesized out-of-context on **Artix-7 (`xc7a35ticsg324-1L`, Arty A7)** via Vivado: **`1,639` Slice LUTs (`7.88%`)**, **`942` FFs (`2.26%`)**, **`0` DSPs**, **`0` BRAMs**, **post-synth `Fmax = 68.52 MHz` (`13.7×` over 5 MSPS)**.
 
 ---
 
 ## Prerequisites
 
-- **Core host/model/plots/PDF:** `gcc`, `g++`, `make`, `python3` (pure Python stdlib — zero `pip` packages required).
-- **ARM Cortex-M4 & QEMU target:**
-  ```bash
-  sudo pacman -S arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib qemu-system-arm
-  make fetch-freertos   # clones FreeRTOS-Kernel V11.1.0 into third_party/
-  ```
-- **Optional RTL verification (`make verify-rtl`):** Vivado (`xvlog`/`xelab`/`xsim`/`vivado`) + Verible. Under WSL2 with Windows-installed Vivado 2026.2 & Verible, `tools/verify_rtl.py` automatically stages sources into Windows temp storage and invokes `cmd.exe /c` batch wrappers.
+- **Host build, model, tests, plots & PDF:** `gcc`, `g++`, `make`, and `python3` (standard library only — no `pip` dependencies).
+- **ARM Cortex-M4 & QEMU target:** `arm-none-eabi-gcc`, `arm-none-eabi-binutils`, `arm-none-eabi-newlib`, and `qemu-system-arm`:
+  - Debian / Ubuntu: `sudo apt install gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm`
+  - Arch Linux: `sudo pacman -S arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib qemu-system-arm`
+  - Then fetch FreeRTOS-Kernel V11.1.0 into `third_party/`:
+    ```bash
+    make fetch-freertos
+    ```
+- **Optional RTL verification (`make verify-rtl`):** Vivado (`xvlog`, `xelab`, `xsim`, `vivado`) and Verible (`verible-verilog-syntax`, `verible-verilog-lint`). Set the tool paths at the top of `tools/verify_rtl.py` for your environment (currently configured for WSL2-to-Windows interop).
 
 ---
 
