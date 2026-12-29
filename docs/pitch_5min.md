@@ -124,7 +124,7 @@
 ## Live Demo Runbook (`tools/demo.sh` Pre-Flight Checklist)
 
 1. Run `make host model` ahead of time so the demo starts instantly.
-2. Verify terminal is `>= 110 cols × 35 rows`, font `>= 16 pt`, clean directory `/home/kio/innovolt`.
+2. Verify terminal is `>= 110 cols × 35 rows`, font `>= 16 pt`, clean repository root directory.
 3. Confirm `build/hemopulse_host` supports `--bist` and `--cal-bead` (note: `tools/demo.sh` gracefully prints a fallback note if running an older binary).
 4. Execute `./tools/demo.sh` (or `make demo`). Expected runtime: `< 3 s`.
 5. Keep `docs/report_1page.pdf` and `docs/plots/baseline_vs_hybrid.svg` open in a viewer tab in case a judge asks to zoom into a figure.

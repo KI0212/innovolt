@@ -93,7 +93,7 @@ flowchart LR
     ```bash
     make fetch-freertos
     ```
-- **Optional RTL verification (`make verify-rtl`):** Vivado (`xvlog`, `xelab`, `xsim`, `vivado`) and Verible (`verible-verilog-syntax`, `verible-verilog-lint`). Set the tool paths at the top of `tools/verify_rtl.py` for your environment (currently configured for WSL2-to-Windows interop).
+- **Optional RTL verification (`make verify-rtl`):** Vivado (`xvlog`, `xelab`, `xsim`, `vivado`) and Verible (`verible-verilog-syntax`, `verible-verilog-lint`). Auto-detected from `PATH` (with optional `VIVADO_BIN`, `VERIBLE_BIN`, and `RTL_WORK_DIR` overrides) or WSL2-to-Windows interop when available.
 
 ---
 

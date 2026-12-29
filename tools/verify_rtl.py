@@ -34,14 +34,90 @@ RTL_SRC = RTL_DIR / "hemopulse_l1_accel.v"
 TB_SRC = RTL_DIR / "tb_hemopulse_l1_accel.v"
 OUT_DIR = ROOT / "build" / "rtl"
 
-WIN_TEMP_DIR = Path("/mnt/c/Users/kio/AppData/Local/Temp/hp_rtl")
-WIN_TEMP_STR = r"C:\Users\kio\AppData\Local\Temp\hp_rtl"
-VIVADO_BIN = Path("/mnt/c/Xilinx/2026.2/Vivado/bin")
-VIVADO_BIN_WIN = r"C:\Xilinx\2026.2\Vivado\bin"
-VERIBLE_DIR = Path(
-    "/mnt/c/Users/kio/AppData/Local/verible-v0.0-4318-g18044dc8-win64/"
-    "verible-v0.0-4318-g18044dc8-win64"
-)
+# Tool discovery (zero hardcoded user/version paths).
+# Optional environment overrides: VIVADO_BIN, VERIBLE_BIN, RTL_WORK_DIR.
+def _to_wsl_path(win_path: str) -> Path:
+    res = subprocess.run(["wslpath", "-u", win_path], capture_output=True, text=True, check=True)
+    return Path(res.stdout.strip())
+
+
+def _to_win_path(posix_path: Path) -> str:
+    res = subprocess.run(["wslpath", "-w", str(posix_path)], capture_output=True, text=True, check=True)
+    return res.stdout.strip()
+
+
+def _discover_vivado() -> tuple[str, Path | None, str | None]:
+    """Return (mode, bin_dir, win_bin_str), where mode is 'native' or 'wsl_win'."""
+    env_bin = os.environ.get("VIVADO_BIN")
+    if env_bin:
+        p = Path(env_bin)
+        if (p / "xvlog").exists():
+            return "native", p, None
+        if (p / "xvlog.bat").exists():
+            win_str = _to_win_path(p) if str(p).startswith("/") else env_bin
+            return "wsl_win", p, win_str
+
+    native_xvlog = shutil.which("xvlog")
+    if native_xvlog and shutil.which("xelab") and shutil.which("xsim"):
+        p = Path(native_xvlog).parent
+        # On WSL2, a Windows Vivado bin dir on PATH contains shell stubs named `xvlog`
+        # without the Linux `unwrapped/lnx64.o/xvlog` binary; fall through to wsl_win.
+        is_win_stub = (p / "xvlog.bat").exists() and not (p / "unwrapped" / "lnx64.o" / "xvlog").exists()
+        if not is_win_stub:
+            return "native", p, None
+
+    if shutil.which("cmd.exe"):
+        bat = shutil.which("xvlog.bat")
+        if bat:
+            p = Path(bat).parent
+            return "wsl_win", p, _to_win_path(p)
+        # Fallback: scan standard Xilinx install roots across mounted drives (latest version first).
+        for root_cand in (Path("/mnt/c/Xilinx"), Path("/mnt/d/Xilinx")):
+            if root_cand.is_dir():
+                matches = sorted(root_cand.glob("*/Vivado/bin/xvlog.bat"), reverse=True)
+                if not matches:
+                    matches = sorted(root_cand.glob("Vivado/*/bin/xvlog.bat"), reverse=True)
+                if matches:
+                    p = matches[0].parent
+                    return "wsl_win", p, _to_win_path(p)
+    return "missing", None, None
+
+
+def _discover_verible() -> tuple[Path | None, Path | None, bool]:
+    """Return (syntax_exe, lint_exe, use_win_paths)."""
+    env_bin = os.environ.get("VERIBLE_BIN")
+    if env_bin:
+        p = Path(env_bin)
+        if (p / "verible-verilog-syntax").exists() and (p / "verible-verilog-lint").exists():
+            return p / "verible-verilog-syntax", p / "verible-verilog-lint", False
+        if (p / "verible-verilog-syntax.exe").exists() and (p / "verible-verilog-lint.exe").exists():
+            return p / "verible-verilog-syntax.exe", p / "verible-verilog-lint.exe", True
+
+    syn = shutil.which("verible-verilog-syntax")
+    lnt = shutil.which("verible-verilog-lint")
+    if syn and lnt:
+        return Path(syn), Path(lnt), False
+
+    syn_w = shutil.which("verible-verilog-syntax.exe")
+    lnt_w = shutil.which("verible-verilog-lint.exe")
+    if syn_w and lnt_w:
+        return Path(syn_w), Path(lnt_w), True
+    return None, None, False
+
+
+def _choose_work_dir(vivado_mode: str, use_win_verible: bool) -> tuple[Path, str | None]:
+    """Choose a temporary staging directory (Windows %TEMP% when using WSL2 interop)."""
+    env_dir = os.environ.get("RTL_WORK_DIR")
+    if env_dir:
+        p = Path(env_dir)
+        win_str = _to_win_path(p) if (vivado_mode == "wsl_win" or use_win_verible) else None
+        return p, win_str
+    if vivado_mode == "wsl_win" or (use_win_verible and shutil.which("cmd.exe")):
+        r = subprocess.run(["cmd.exe", "/c", "echo %TEMP%"], capture_output=True, text=True, check=True)
+        win_base = r.stdout.strip().splitlines()[-1].strip()
+        win_dir = f"{win_base}\\hemopulse_rtl"
+        return _to_wsl_path(win_dir), win_dir
+    return Path(tempfile.gettempdir()) / "hemopulse_rtl", None
 
 CSV_HEADER = (
     "ts_start,auc_ch1,auc_ch2,width,peak_ch1,peak_ch2,t_peak_ch1,"
@@ -357,33 +433,34 @@ def run_c_reference(bin_path: Path) -> tuple[list[dict[str, int]], int | None, i
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
-def run_verible_checks() -> dict[str, object]:
-    syn_exe = VERIBLE_DIR / "verible-verilog-syntax.exe"
-    lint_exe = VERIBLE_DIR / "verible-verilog-lint.exe"
-    if not syn_exe.exists():
-        found = shutil.which("verible-verilog-syntax.exe")
-        if found:
-            syn_exe = Path(found)
-    if not lint_exe.exists():
-        found = shutil.which("verible-verilog-lint.exe")
-        if found:
-            lint_exe = Path(found)
-
-    result: dict[str, object] = {"available": syn_exe.exists() and lint_exe.exists()}
+def run_verible_checks(
+    work_dir: Path,
+    win_work_str: str | None,
+    syn_exe: Path | None,
+    lint_exe: Path | None,
+    use_win_paths: bool,
+) -> dict[str, object]:
+    result: dict[str, object] = {"available": syn_exe is not None and lint_exe is not None}
     if not result["available"]:
         print("[verible] skipped (not found)")
         return result
 
-    win_files = [
-        f"{WIN_TEMP_STR}\\hemopulse_l1_accel.v",
-        f"{WIN_TEMP_STR}\\tb_hemopulse_l1_accel.v",
-    ]
+    if use_win_paths and win_work_str:
+        target_files = [
+            f"{win_work_str}\\hemopulse_l1_accel.v",
+            f"{win_work_str}\\tb_hemopulse_l1_accel.v",
+        ]
+    else:
+        target_files = [
+            str(work_dir / "hemopulse_l1_accel.v"),
+            str(work_dir / "tb_hemopulse_l1_accel.v"),
+        ]
     v2001_rules = (
         "--rules=-always-comb,-explicit-parameter-storage-type,"
         "-unpacked-dimensions-range-ordering,-parameter-name-style"
     )
-    syn = run_cmd_with_timeout([str(syn_exe)] + win_files, timeout=30)
-    lint = run_cmd_with_timeout([str(lint_exe), v2001_rules] + win_files, timeout=30)
+    syn = run_cmd_with_timeout([str(syn_exe)] + target_files, timeout=30)
+    lint = run_cmd_with_timeout([str(lint_exe), v2001_rules] + target_files, timeout=30)
     syn_out = (syn.stdout + syn.stderr).strip()
     lint_out = (lint.stdout + lint.stderr).strip()
     lint_lines = [ln for ln in lint_out.splitlines() if ln.strip()]
@@ -418,31 +495,51 @@ def run_verible_checks() -> dict[str, object]:
     return result
 
 
-def run_vivado_sim(hex_path: Path, nsamples: int, tag: str) -> tuple[list[dict[str, int]], int | None, int | None, str]:
-    shutil.copy2(hex_path, WIN_TEMP_DIR / "stream.hex")
+def run_vivado_sim(
+    hex_path: Path,
+    nsamples: int,
+    tag: str,
+    work_dir: Path,
+    vivado_mode: str,
+    vivado_bin: Path,
+    win_work_str: str | None,
+    win_vivado_bin: str | None,
+) -> tuple[list[dict[str, int]], int | None, int | None, str]:
+    shutil.copy2(hex_path, work_dir / "stream.hex")
     snap = f"tb_{tag}"
     if nsamples == 5120:
-        vlog_files = "hemopulse_l1_accel.v tb_hemopulse_l1_accel.v"
+        vlog_list = ["hemopulse_l1_accel.v", "tb_hemopulse_l1_accel.v"]
         top_mod = "tb_hemopulse_l1_accel"
     else:
         wrap_name = f"tb_{tag}_wrap.v"
-        (WIN_TEMP_DIR / wrap_name).write_text(
+        (work_dir / wrap_name).write_text(
             f"`timescale 1ns / 1ps\n"
             f"module tb_{tag}_wrap;\n"
             f"    tb_hemopulse_l1_accel #(.NUM_SAMPLES({nsamples})) u_tb();\n"
             f"endmodule\n",
             encoding="ascii",
         )
-        vlog_files = f"hemopulse_l1_accel.v tb_hemopulse_l1_accel.v {wrap_name}"
+        vlog_list = ["hemopulse_l1_accel.v", "tb_hemopulse_l1_accel.v", wrap_name]
         top_mod = f"tb_{tag}_wrap"
 
-    sim_cmd = (
-        f"cd /d {WIN_TEMP_STR} && "
-        f"call {VIVADO_BIN_WIN}\\xvlog.bat {vlog_files} && "
-        f"call {VIVADO_BIN_WIN}\\xelab.bat {top_mod} -s {snap} && "
-        f"call {VIVADO_BIN_WIN}\\xsim.bat {snap} -runall"
-    )
-    res = run_cmd_with_timeout(["cmd.exe", "/c", sim_cmd], timeout=180)
+    if vivado_mode == "wsl_win":
+        assert win_work_str is not None and win_vivado_bin is not None
+        vlog_files = " ".join(vlog_list)
+        sim_cmd = (
+            f"cd /d {win_work_str} && "
+            f"call {win_vivado_bin}\\xvlog.bat {vlog_files} && "
+            f"call {win_vivado_bin}\\xelab.bat {top_mod} -s {snap} && "
+            f"call {win_vivado_bin}\\xsim.bat {snap} -runall"
+        )
+        res = run_cmd_with_timeout(["cmd.exe", "/c", sim_cmd], timeout=180)
+    else:
+        parts = [
+            "set -e",
+            " ".join([str(vivado_bin / "xvlog")] + vlog_list),
+            f"{vivado_bin / 'xelab'} {top_mod} -s {snap}",
+            f"{vivado_bin / 'xsim'} {snap} -runall",
+        ]
+        res = run_cmd_with_timeout(["bash", "-c", " && ".join(parts)], cwd=str(work_dir), timeout=180)
     combined = res.stdout + ("\n" + res.stderr if res.stderr else "")
     (OUT_DIR / f"xsim_{tag}.log").write_text(combined, encoding="utf-8")
     if res.returncode != 0:
@@ -487,9 +584,15 @@ def parse_vivado_synth_reports(util_text: str, timing_text: str, elapsed_s: floa
     }
 
 
-def run_vivado_synth() -> dict[str, object]:
-    xdc_path = WIN_TEMP_DIR / "hemopulse_l1_accel.xdc"
-    tcl_path = WIN_TEMP_DIR / "synth_ooc.tcl"
+def run_vivado_synth(
+    work_dir: Path,
+    vivado_mode: str,
+    vivado_bin: Path,
+    win_work_str: str | None,
+    win_vivado_bin: str | None,
+) -> dict[str, object]:
+    xdc_path = work_dir / "hemopulse_l1_accel.xdc"
+    tcl_path = work_dir / "synth_ooc.tcl"
     xdc_path.write_text("create_clock -period 10.000 -name clk [get_ports clk]\n", encoding="ascii")
     tcl_path.write_text(
         "\n".join(
@@ -506,20 +609,28 @@ def run_vivado_synth() -> dict[str, object]:
         encoding="ascii",
     )
     t0 = time.monotonic()
-    synth_cmd = (
-        f"cd /d {WIN_TEMP_STR} && "
-        f"call {VIVADO_BIN_WIN}\\vivado.bat -mode batch -nojournal -nolog -source synth_ooc.tcl"
-    )
     try:
-        res = run_cmd_with_timeout(["cmd.exe", "/c", synth_cmd], timeout=240)
+        if vivado_mode == "wsl_win":
+            assert win_work_str is not None and win_vivado_bin is not None
+            synth_cmd = (
+                f"cd /d {win_work_str} && "
+                f"call {win_vivado_bin}\\vivado.bat -mode batch -nojournal -nolog -source synth_ooc.tcl"
+            )
+            res = run_cmd_with_timeout(["cmd.exe", "/c", synth_cmd], timeout=240)
+        else:
+            res = run_cmd_with_timeout(
+                [str(vivado_bin / "vivado"), "-mode", "batch", "-nojournal", "-nolog", "-source", "synth_ooc.tcl"],
+                cwd=str(work_dir),
+                timeout=240,
+            )
     except TimeoutError as exc:
         print(f"[vivado-synth] TIMEOUT: {exc}")
         return {"ok": False, "error": "timeout"}
     elapsed = time.monotonic() - t0
     combined = res.stdout + ("\n" + res.stderr if res.stderr else "")
     (OUT_DIR / "vivado_synth.log").write_text(combined, encoding="utf-8")
-    util_rpt = WIN_TEMP_DIR / "util_synth.rpt"
-    timing_rpt = WIN_TEMP_DIR / "timing_synth.rpt"
+    util_rpt = work_dir / "util_synth.rpt"
+    timing_rpt = work_dir / "timing_synth.rpt"
     if res.returncode != 0 or not util_rpt.exists() or not timing_rpt.exists():
         print(f"[vivado-synth] FAIL (rc={res.returncode})")
         return {"ok": False, "rc": res.returncode, "elapsed_s": round(elapsed, 2)}
@@ -561,30 +672,45 @@ def main() -> int:
     edge_ref_ev, edge_ref_h, edge_ref_em, edge_ref_out = run_c_reference(edge_bin)
     (OUT_DIR / "ref_edge.csv").write_text(edge_ref_out, encoding="utf-8")
 
-    # 3. Copy to short Windows temp directory and invoke Verible + Vivado
-    if WIN_TEMP_DIR.exists():
-        shutil.rmtree(WIN_TEMP_DIR, ignore_errors=True)
-    WIN_TEMP_DIR.mkdir(parents=True, exist_ok=True)
+    # 3. Discover Vivado & Verible dynamically and stage sources in temp directory
+    vivado_mode, vivado_bin, win_vivado_bin = _discover_vivado()
+    syn_exe, lint_exe, use_win_verible = _discover_verible()
+    if vivado_mode == "missing" or vivado_bin is None:
+        print(
+            "ERROR: Vivado (xvlog/xelab/xsim) not found in PATH or standard Xilinx locations. "
+            "Set VIVADO_BIN=/path/to/Vivado/bin and retry.",
+            file=sys.stderr,
+        )
+        return 2
+    work_dir, win_work_str = _choose_work_dir(vivado_mode, use_win_verible)
+    if work_dir.exists():
+        shutil.rmtree(work_dir, ignore_errors=True)
+    work_dir.mkdir(parents=True, exist_ok=True)
     try:
-        shutil.copy2(RTL_SRC, WIN_TEMP_DIR / "hemopulse_l1_accel.v")
-        shutil.copy2(TB_SRC, WIN_TEMP_DIR / "tb_hemopulse_l1_accel.v")
+        shutil.copy2(RTL_SRC, work_dir / "hemopulse_l1_accel.v")
+        shutil.copy2(TB_SRC, work_dir / "tb_hemopulse_l1_accel.v")
 
-        verible_info = run_verible_checks()
+        verible_info = run_verible_checks(work_dir, win_work_str, syn_exe, lint_exe, use_win_verible)
 
-        if not (VIVADO_BIN / "xvlog.bat").exists():
-            raise RuntimeError(f"Vivado not found at {VIVADO_BIN}")
-
-        rtl_ev, rtl_h, rtl_em, _ = run_vivado_sim(parity_hex, n_parity, "parity")
+        rtl_ev, rtl_h, rtl_em, _ = run_vivado_sim(
+            parity_hex, n_parity, "parity", work_dir, vivado_mode, vivado_bin, win_work_str, win_vivado_bin
+        )
         parity_cmp = compare_outputs("parity", ref_ev, ref_h, ref_em, rtl_ev, rtl_h, rtl_em)
 
-        edge_rtl_ev, edge_rtl_h, edge_rtl_em, _ = run_vivado_sim(edge_hex, n_edge, "edge")
+        edge_rtl_ev, edge_rtl_h, edge_rtl_em, _ = run_vivado_sim(
+            edge_hex, n_edge, "edge", work_dir, vivado_mode, vivado_bin, win_work_str, win_vivado_bin
+        )
         edge_cmp = compare_outputs(
             "edge", edge_ref_ev, edge_ref_h, edge_ref_em, edge_rtl_ev, edge_rtl_h, edge_rtl_em
         )
 
-        synth_info = {"skipped": True} if skip_synth else run_vivado_synth()
+        synth_info = (
+            {"skipped": True}
+            if skip_synth
+            else run_vivado_synth(work_dir, vivado_mode, vivado_bin, win_work_str, win_vivado_bin)
+        )
     finally:
-        shutil.rmtree(WIN_TEMP_DIR, ignore_errors=True)
+        shutil.rmtree(work_dir, ignore_errors=True)
 
     # Clean up temporary edge binary inside build/rtl (keep stream.hex + reports/logs)
     if edge_bin.exists():
