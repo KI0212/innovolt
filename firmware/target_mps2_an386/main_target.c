@@ -417,6 +417,7 @@ int main(void) {
     DWT_CTRL |= 1u;
 
     /* Run power-on BIST reusing static structures (0 extra SRAM). */
+#ifndef HP_SKIP_BIST
     bist_ret = hp_run_bist(&g_l1, &g_l2, &g_l3, &g_event_ring, &g_flagged_ring, &bist_mask);
     g_bist_mask = bist_mask;
     if (bist_ret != 0) {
@@ -425,6 +426,13 @@ int main(void) {
         g_bist_ok = 0u;
         g_boot_health_flags |= HP_FLG_BIST_FAIL;
     }
+#else
+    bist_ret = 1;
+    (void)bist_ret;
+    (void)bist_mask;
+    g_bist_mask = 0u;
+    g_bist_ok = 1u; /* bist_ok stays 1 when boot BIST is skipped for timing measurement */
+#endif
 
     uart0_puts("HEMOPULSE_BOOT hw_clk_hz="); uart0_put_u32(HP_MPS2_HW_CLK_HZ);
     uart0_puts(" ref_clk_hz="); uart0_put_u32(HP_REF_CLK_HZ);

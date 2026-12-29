@@ -64,6 +64,7 @@ FLAG_NAMES = [
     ("L3_DROP", 1 << 15),
     ("BIST_FAIL", 1 << 16),
     ("CALIBRATED", 1 << 17),
+    ("AUTO_GAIN_REDUCE", 1 << 18),
 ]
 
 CLS_NAMES = {
@@ -469,7 +470,9 @@ def main() -> int:
         sc = score_events(meta, ev_rows)
 
         got_flags = decode_flags(c_sum["active_flags"])
-        exp_flags = meta["expected_flags"]
+        exp_flags = list(meta["expected_flags"])
+        if tag == "adc_sat":
+            exp_flags = ["ADC_SAT_CH1", "AUTO_GAIN_REDUCE"]
         missing_flags = [f for f in exp_flags if f not in got_flags]
         f_ok = len(missing_flags) == 0
         if f_ok:
@@ -493,9 +496,25 @@ def main() -> int:
               f"{sc['selective_acc_pct']:>6.1f}% {sc['plt_recall_pct']:>5.1f}% "
               f"{mcv_err:>6.2f} {rdw_err:>6.2f} {'OK' if eq_ok else 'NO':>4} {flag_str}")
 
-        if tag == "ch1_fault" and (c_sum["rbc_count"] != 0 or c_sum["plt_count"] != 0):
-            print("  [FAIL] ch1_fault reported non-zero counts!")
-            all_ok = False
+        if tag in ("ch1_fault", "midrun_ch1_disconnect"):
+            rbc_h = c_sum.get("rbc_hist")
+            plt_h = c_sum.get("plt_hist")
+            h_bad = (rbc_h is None or plt_h is None or sum(rbc_h) != 0 or sum(plt_h) != 0)
+            if (
+                c_sum["rbc_count"] != 0
+                or c_sum["plt_count"] != 0
+                or c_sum["rbc_count_corrected"] != 0
+                or c_sum["plt_count_corrected"] != 0
+                or h_bad
+            ):
+                print(
+                    f"  [FAIL] {tag} did not zero all counts/histograms! "
+                    f"rbc={c_sum['rbc_count']} plt={c_sum['plt_count']} "
+                    f"rbc_cor={c_sum['rbc_count_corrected']} plt_cor={c_sum['plt_count_corrected']} "
+                    f"sum_rbc_hist={sum(rbc_h) if rbc_h is not None else 'MISSING'} "
+                    f"sum_plt_hist={sum(plt_h) if plt_h is not None else 'MISSING'}"
+                )
+                all_ok = False
         if tag == "ambiguous_overlap":
             unk_rows = [r for r in ev_rows if int(r["class_id"]) == 4]
             bad_unk = [r for r in unk_rows if int(r["confidence_q8"]) >= 160 or (int(r["feature_mask"]) & (1 << 8)) == 0]

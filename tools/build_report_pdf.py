@@ -621,7 +621,7 @@ def build_report(args: argparse.Namespace) -> bytes:
         COL_R, yr - 2.0,
         "Volume-only thresholding collapses in the 16-36 fL overlap zone (20-47%) and mislabels M-shape off-axis cells. "
         "Combining Ch2/Ch1 scatter, W_eff, and form factor hits 99.2-100% selective accuracy across normal, overlap_heavy, "
-        "off_axis_heavy, and domain_shift while abstaining on ambiguous_overlap (285/290 UNKNOWN, 53.2% mean conf).",
+        "off_axis_heavy, and domain_shift while abstaining on ambiguous_overlap (282/290 matched UNKNOWN, 97.2%, 53.2% conf).",
         COL_W, size=6.6, leading=8.6, color=C_TEXT,
     )
 
@@ -685,7 +685,7 @@ def build_report(args: argparse.Namespace) -> bytes:
     notes = [
         ("W_eff Invariance:", "W_eff = (AUC/peak)*0.2 us cancels gain & threshold shifts, stabilizing coincidence & clog detection under domain shift."),
         ("Real Bugs Caught:", "(1) Seqlock double-buffer off-by-one; (2) M-shape double-negative exp(+4.5) in pulse_gen.py; (3) .ARM.exidx overlapping .data LMA; (4) QEMU SYS_EXIT_EXTENDED (0x20)."),
-        ("80 MHz Bottleneck:", "Classification fits with 3.7x margin (327/1200 cyc); software 5 MSPS capture saturates 80 MHz on burst_20k (106.3%). Move to 160+ MHz M4/M7 or hardware comparator/DMA trigger on silicon."),
+        ("80 MHz Bottleneck + RTL:", "SW L2 fits (327/1200 cyc; 222.7 insns/pulse), SW L1 hits 125.3 insns/pair (106.3% @ 80M). Artix-7 RTL L1 (0 DSP, 1,639 LUT, 942 FF, 68.5 MHz) gives 13.7x headroom over 5 MSPS."),
         ("Hardware Roadmap:", "Validate against benchtop analog front-end & fluidic polystyrene beads; add DMA-driven hardware UART FIFO, watchdog recovery, and multi-seed calibration drift logs."),
     ]
     for h_n, b_n in notes:

@@ -61,7 +61,7 @@ typedef struct {
     uint32_t win_cnt_last;
     uint8_t  has_win_0;
     uint8_t  has_win_last;
-    uint8_t  win_pad[2];
+    uint16_t ch2_consec_zero;
 
     /* Diagnostics & telemetry drop counter. */
     uint32_t active_flags;

@@ -29,18 +29,8 @@ MSG_NAMES = {
     0x03: "HISTOGRAM",
     0x04: "LOG_DIGEST",
 }
-EXTRA_FLAGS = [
-    ("BIST_FAIL", 1 << 16),
-    ("CALIBRATED", 1 << 17),
-]
-
-
 def decode_all_flags(mask: int):
-    out = list(run_testbench.decode_flags(mask))
-    for name, bit in EXTRA_FLAGS:
-        if (mask & bit) and name not in out:
-            out.append(name)
-    return out
+    return list(run_testbench.decode_flags(mask))
 
 
 def fnv1a_update(h: int, data: bytes) -> int:

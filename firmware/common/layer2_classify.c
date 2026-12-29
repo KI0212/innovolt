@@ -115,8 +115,7 @@ void layer2_init(Layer2State *st, uint8_t baseline_mode) {
     st->win_cnt_last = 0u;
     st->has_win_0 = 0u;
     st->has_win_last = 0u;
-    st->win_pad[0] = 0u;
-    st->win_pad[1] = 0u;
+    st->ch2_consec_zero = 0u;
     st->active_flags = 0u;
     st->l2_telem_drop_cnt = 0u;
     st->max_classify_cycles = 0u;
@@ -271,9 +270,15 @@ void layer2_classify_event(Layer2State *st, const PulseEvent *ev,
         st->rbc_like_seen++;
         if (ev->auc_ch2 < (ev->width_samples * 3u)) {
             st->ch2_zero_seen++;
+            if (st->ch2_consec_zero < 65535u) {
+                st->ch2_consec_zero++;
+            }
+        } else {
+            st->ch2_consec_zero = 0u;
         }
     }
-    if (st->rbc_like_seen >= 16u && st->ch2_zero_seen * 2u >= st->rbc_like_seen) {
+    if (st->ch2_consec_zero >= 12u ||
+        (st->rbc_like_seen >= 16u && st->ch2_zero_seen * 2u >= st->rbc_like_seen)) {
         st->ch2_fault_latched = 1u;
         eff_health |= HP_FLG_CH2_FAULT;
     }
@@ -357,11 +362,19 @@ void layer2_classify_event(Layer2State *st, const PulseEvent *ev,
         st->bubble_count++;
         st->active_flags |= HP_FLG_BUBBLE;
         push_flag = 1;
-    } else if ((ev->flags & (HP_EVF_SAT_CH1 | HP_EVF_TRUNC_START | HP_EVF_TRUNC_END)) != 0u) {
+    } else if ((ev->flags & HP_EVF_SAT_CH1) != 0u) {
         cls = (uint8_t)HP_CLS_ARTIFACT_SAT;
         conf = 245u;
         fmask = HP_FEAT_SAT;
         st->sat_count++;
+        push_flag = 1;
+    } else if ((ev->flags & (HP_EVF_TRUNC_START | HP_EVF_TRUNC_END)) != 0u) {
+        /* Unclipped truncated waveform (>= 512 samples) is a merged multi-cell train,
+         * not ADC rail saturation. */
+        cls = (uint8_t)HP_CLS_COINCIDENT;
+        conf = 210u;
+        fmask = (uint16_t)(HP_FEAT_WEFF | HP_FEAT_VOL);
+        st->coincident_count++;
         push_flag = 1;
     }
     /* Gate 1: Short/tiny noise glitch. */
@@ -599,6 +612,7 @@ void layer2_finalize_snapshot(Layer2State *st,
     uint32_t obs_events = st->rbc_count + st->plt_count + st->coincident_count;
 
     if (st->ch2_fault_latched != 0u ||
+        st->ch2_consec_zero >= 12u ||
         (st->rbc_like_seen >= 16u && st->ch2_zero_seen * 2u >= st->rbc_like_seen)) {
         st->ch2_fault_latched = 1u;
         flags |= HP_FLG_CH2_FAULT;
@@ -651,8 +665,15 @@ void layer2_finalize_snapshot(Layer2State *st,
                               (st->sat_count * 4u >= st->total_events) &&
                               (obs_rate_hz < HP_SAT_CONC_RATE_CEIL_HZ));
 
+        if (sat_corrupted_conc ||
+            (((flags & (HP_FLG_ADC_SAT_CH1 | HP_FLG_ADC_SAT_CH2)) != 0u) &&
+             st->total_events > 0u &&
+             ((uint64_t)st->sat_count * 20ull >= (uint64_t)st->total_events * 3ull))) {
+            flags |= HP_FLG_AUTO_GAIN_REDUCE;
+        }
+
         if (!sat_corrupted_conc) {
-            /* Paralyzable Poisson coincidence correction via Flash LUT (tau = 10 us). */
+            /* Paralyzable Poisson coincidence loss via Flash LUT (tau = 10 us). */
             if (total_samples > 0u && obs_events > 0u) {
                 /* x = R_obs * tau = (obs_events / (total_samples / 5e6)) * 1e-5 = obs_events * 50 / total_samples */
                 uint64_t x_num = (uint64_t)obs_events * 50ull;
@@ -660,11 +681,6 @@ void layer2_finalize_snapshot(Layer2State *st,
                 q16_16_t u_q16 = layer2_poisson_lut_q16(x_q16);
                 if (u_q16 > x_q16 && u_q16 > 0) {
                     loss_pct_q16 = q16_mul_sat(q16_div_sat(u_q16 - x_q16, u_q16), q16_from_int(100));
-                    if (x_q16 > 0) {
-                        uint64_t corr_factor_q16 = ((uint64_t)u_q16 << Q16_SHIFT) / (uint64_t)x_q16;
-                        rbc_corr = (uint32_t)(((uint64_t)st->rbc_count * corr_factor_q16) >> Q16_SHIFT);
-                        plt_corr = (uint32_t)(((uint64_t)st->plt_count * corr_factor_q16) >> Q16_SHIFT);
-                    }
                 }
                 if (x_q16 >= HP_THR_POISSON_FOLD_Q16) {
                     flags |= (HP_FLG_HIGH_CONC | HP_FLG_AUTO_DILUTION);
@@ -681,11 +697,40 @@ void layer2_finalize_snapshot(Layer2State *st,
             if (loss_pct_q16 >= HP_THR_AUTO_DILUTE_PCT_Q16) {
                 flags |= (HP_FLG_HIGH_CONC | HP_FLG_AUTO_DILUTION);
             }
+            /* Physics-grounded doublet recovery (pure integer, exact cell conservation):
+             * Two PLTs (~10 fL, FWHM ~7.5 us) cannot trigger COINCIDENT (>= 145 fL or
+             * W_eff >= 18.5 us), so each detected doublet contains >= 1 RBC plus a 2nd
+             * cell split proportionally across observed single-cell species (half-up). */
+            if (st->coincident_count > 0u) {
+                uint32_t single_cells = st->rbc_count + st->plt_count;
+                uint32_t coinc = st->coincident_count;
+                uint32_t c_rbc2 = coinc;
+                uint32_t c_plt2 = 0u;
+                if (single_cells > 0u) {
+                    c_rbc2 = (uint32_t)(((uint64_t)coinc * (uint64_t)st->rbc_count +
+                                         (uint64_t)(single_cells >> 1)) /
+                                        (uint64_t)single_cells);
+                    c_plt2 = coinc - c_rbc2;
+                }
+                rbc_corr = st->rbc_count + coinc + c_rbc2;
+                plt_corr = st->plt_count + c_plt2;
+            }
         }
     } else {
-        /* Failed Ch1: suppress counts per PS requirement. */
+        /* Failed Ch1: suppress counts, histograms, and indices per PS requirement. */
+        uint32_t i;
         rbc_corr = 0u;
         plt_corr = 0u;
+        for (i = 0u; i < HP_RBC_HIST_BINS; ++i) {
+            st->rbc_hist[i] = 0u;
+        }
+        for (i = 0u; i < HP_PLT_HIST_BINS; ++i) {
+            st->plt_hist[i] = 0u;
+        }
+        mcv_q16 = 0;
+        rdw_q16 = 0;
+        mpv_q16 = 0;
+        loss_pct_q16 = 0;
     }
 
     if (st->bubble_count > 0u) {

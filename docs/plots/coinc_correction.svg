@@ -47,7 +47,7 @@
   <rect x="544.4" y="266.0" width="26.0" height="0.0" fill="#1e3a5f" rx="2.0"/>
   <text x="557.4" y="262.0" font-size="8.0" fill="#1e3a5f" font-weight="bold" text-anchor="middle">0</text>
   <text x="527.4" y="281.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">Burst 20k/s</text>
-  <text x="527.4" y="293.0" font-size="8.5" fill="#64748b" font-weight="normal" text-anchor="middle">loss 19.6%</text>
+  <text x="527.4" y="293.0" font-size="8.5" fill="#64748b" font-weight="normal" text-anchor="middle">loss 20.3%</text>
   <rect x="616.8" y="266.0" width="26.0" height="0.0" fill="#94a3b8" rx="2.0"/>
   <text x="629.8" y="262.0" font-size="8.0" fill="#475569" font-weight="bold" text-anchor="middle">0</text>
   <rect x="646.8" y="266.0" width="26.0" height="0.0" fill="#0d9488" rx="2.0"/>
@@ -55,6 +55,6 @@
   <rect x="676.8" y="266.0" width="26.0" height="0.0" fill="#1e3a5f" rx="2.0"/>
   <text x="689.8" y="262.0" font-size="8.0" fill="#1e3a5f" font-weight="bold" text-anchor="middle">0</text>
   <text x="659.8" y="281.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">Compound</text>
-  <text x="659.8" y="293.0" font-size="8.5" fill="#64748b" font-weight="normal" text-anchor="middle">loss 18.0%</text>
+  <text x="659.8" y="293.0" font-size="8.5" fill="#64748b" font-weight="normal" text-anchor="middle">loss 21.4%</text>
   <text x="24.0" y="314.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">Note: True Cells counts RBC + PLT + 2x COINCIDENT pairs. 128-entry Q16.16 Flash LUT max abs error = 0.000265.</text>
 </svg>

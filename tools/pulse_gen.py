@@ -87,8 +87,11 @@ class StreamSpec:
     bubble_frac: float = 0.0
     coinc_force_frac: float = 0.0
     ch1_fault_mode: str = "none"  # none, flat, rail_low, rail_high
-    ch2_fault_mode: str = "none"
+    ch2_fault_mode: str = "none"  # none, flat, rail_low, rail_high, noisy_flat
     expected_flags: Optional[List[str]] = None
+    ch1_fault_start_frac: float = 0.0
+    ch2_fault_start_frac: float = 0.0
+    clump_frac: float = 0.0
 
 
 def _clip(x: float, lo: float, hi: float) -> float:
@@ -331,6 +334,20 @@ def make_condition_spec(
         s.duration_s = 0.10
         s.rate_hz_override = 20000.0
         s.expected_flags = []
+    elif condition == "midrun_ch1_disconnect":
+        s.ch1_fault_mode = "rail_low"
+        s.ch1_fault_start_frac = 0.5
+        s.expected_flags = ["CH1_FAULT"]
+    elif condition == "midrun_ch2_disconnect":
+        s.ch2_fault_mode = "noisy_flat"
+        s.ch2_fault_start_frac = 0.5
+        s.expected_flags = ["CH2_FAULT"]
+    elif condition == "clump_overlap":
+        s.rbc_frac = 0.50
+        s.overlap_frac = 0.20
+        s.clump_frac = 0.22
+        s.off_axis_frac = 0.03
+        s.expected_flags = []
     else:
         raise ValueError(f"Unknown condition: {condition}")
 
@@ -365,6 +382,9 @@ ALL_CONDITIONS = [
     "bead_cal",
     "domain_shift",
     "burst_20k",
+    "midrun_ch1_disconnect",
+    "midrun_ch2_disconnect",
+    "clump_overlap",
 ]
 
 
@@ -452,6 +472,38 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             frac = _clip((t_s - start_sample) / span_samples, 0.0, 1.0)
             w_mult = spec.clog_width_mult + (spec.clog_width_end_mult - spec.clog_width_mult) * frac
 
+        # Bimodal low-scatter platelet clumps (two tiny PLTs stuck together, 18-34 fL total)
+        if spec.clump_frac > 0.0 and rng.random() < spec.clump_frac:
+            tot_vol = rng.uniform(18.0, 34.0)
+            split = rng.uniform(0.42, 0.58)
+            v1 = tot_vol * split
+            v2 = tot_vol - v1
+            k1 = _clip(rng.gauss(0.30, 0.045) + spec.scatter_shift, 0.14, 0.48)
+            k2 = _clip(rng.gauss(0.30, 0.045) + spec.scatter_shift, 0.14, 0.48)
+            w1 = rng.uniform(6.0, 9.0) * w_mult
+            w2 = rng.uniform(6.0, 9.0) * w_mult
+            sep_samples = 0.55 * (w1 / DT_US)
+            l1, _ = _stamp_skew_gauss(
+                ch1, ch2, float(t_s), v1 * spec.gain_counts_per_fl,
+                v1 * spec.gain_counts_per_fl * k1, w1
+            )
+            _stamp_skew_gauss(
+                ch1, ch2, float(t_s) + sep_samples, v2 * spec.gain_counts_per_fl,
+                v2 * spec.gain_counts_per_fl * k2, w2
+            )
+            truths.append(PulseTruth(
+                ts_start_sample=l1,
+                ts_peak_sample=t_s,
+                true_class="COINCIDENT",
+                subtype="plt_clump",
+                volume_fl=round(tot_vol, 3),
+                k_ri=round(0.5 * (k1 + k2), 3),
+                fwhm_us=round(w1 + 0.55 * w1, 3),
+                n_cells=2,
+            ))
+            t_s += int(sep_samples + (w2 * 2.2) / DT_US)
+            continue
+
         # Forced coincidence (high concentration) vs natural single event
         if rng.random() < spec.coinc_force_frac:
             c1_cls, _, v1, k1, w1 = sample_cell("rbc")
@@ -520,27 +572,40 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
     two_pi_f = (2.0 * math.pi * spec.drift_sine_cycles) / max(1, n_samples)
     has_drift = (spec.drift_linear_counts != 0.0) or (spec.drift_sine_amp != 0.0)
     gauss = rng.gauss
+    ch1_fault_start = int(n_samples * spec.ch1_fault_start_frac)
+    ch2_fault_start = int(n_samples * spec.ch2_fault_start_frac)
 
     for i in range(n_samples):
         drift = (drift_lin_step * i + spec.drift_sine_amp * math.sin(two_pi_f * i)) if has_drift else 0.0
         b = base0 + drift
 
-        if spec.ch1_fault_mode == "flat":
-            v1 = int(NOMINAL_BASELINE)
-        elif spec.ch1_fault_mode == "rail_low":
-            v1 = 0
-        elif spec.ch1_fault_mode == "rail_high":
-            v1 = ADC_MAX
+        if spec.ch1_fault_mode != "none" and i >= ch1_fault_start:
+            if spec.ch1_fault_mode == "flat":
+                v1 = int(NOMINAL_BASELINE)
+            elif spec.ch1_fault_mode == "rail_low":
+                v1 = 0
+            elif spec.ch1_fault_mode == "rail_high":
+                v1 = ADC_MAX
+            else:
+                s1 = int(round(ch1[i] + b + gauss(0.0, sigma_n)))
+                v1 = 0 if s1 < 0 else (ADC_MAX if s1 > ADC_MAX else s1)
         else:
             s1 = int(round(ch1[i] + b + gauss(0.0, sigma_n)))
             v1 = 0 if s1 < 0 else (ADC_MAX if s1 > ADC_MAX else s1)
 
-        if spec.ch2_fault_mode == "flat":
-            v2 = int(NOMINAL_BASELINE)
-        elif spec.ch2_fault_mode == "rail_low":
-            v2 = 0
-        elif spec.ch2_fault_mode == "rail_high":
-            v2 = ADC_MAX
+        if spec.ch2_fault_mode != "none" and i >= ch2_fault_start:
+            if spec.ch2_fault_mode == "flat":
+                v2 = int(NOMINAL_BASELINE)
+            elif spec.ch2_fault_mode == "rail_low":
+                v2 = 0
+            elif spec.ch2_fault_mode == "rail_high":
+                v2 = ADC_MAX
+            elif spec.ch2_fault_mode == "noisy_flat":
+                s2 = int(round(b + gauss(0.0, sigma_n)))
+                v2 = 0 if s2 < 0 else (ADC_MAX if s2 > ADC_MAX else s2)
+            else:
+                s2 = int(round(ch2[i] + b + gauss(0.0, sigma_n)))
+                v2 = 0 if s2 < 0 else (ADC_MAX if s2 > ADC_MAX else s2)
         else:
             s2 = int(round(ch2[i] + b + gauss(0.0, sigma_n)))
             v2 = 0 if s2 < 0 else (ADC_MAX if s2 > ADC_MAX else s2)

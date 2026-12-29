@@ -15,7 +15,9 @@ Checks:
        - HP_TEST_STALL_L3 (overflow stream): l1_drop == 0, l2_telem_drop > 0, HP_FLG_L3_DROP set
        - HP_TEST_BURST (100 halves x 3 dense pulses ≈ 29.3k ev/s): l1_drop == 0
   5. Real QEMU instruction counting (-d in_asm,exec,nochain) for layer2_classify_event
-     and layer1_process_half
+     and layer1_process_half on BOTH standard parity ELF (with BIST upper bound) and
+     HP_SKIP_BIST ELF (exact non-BIST executed instructions), verifying 18-field parity
+     on both builds
 """
 
 from __future__ import annotations
@@ -404,7 +406,10 @@ def run_qemu_elf(elf_path: str, timeout_s: int = 20, extra_args: list[str] | Non
 
 
 def count_qemu_instructions(
-    elf_path: str, total_events: int, samples_processed: int
+    elf_path: str,
+    total_events: int,
+    samples_processed: int,
+    label: str = "with_bist",
 ) -> tuple[dict[str, int], bool]:
     """Run QEMU with -d in_asm,exec,nochain and count executed Thumb-2 instructions
     falling within layer2_classify_event and layer1_process_half address ranges."""
@@ -419,9 +424,8 @@ def count_qemu_instructions(
             size = int(parts[1], 16)
             ranges[parts[3]] = (start, start + size)
 
-    trace_path = os.path.join("build", "qemu_trace.log")
-    if os.path.exists(trace_path):
-        os.remove(trace_path)
+    fd, trace_path = tempfile.mkstemp(prefix=f"hp_qemu_trace_{label}_", suffix=".log")
+    os.close(fd)
 
     insns_by_fn = {fn: 0 for fn in ranges}
     dfilter = ",".join(f"0x{s_addr:x}..0x{e_addr - 1:x}" for s_addr, e_addr in ranges.values())
@@ -474,23 +478,26 @@ def count_qemu_instructions(
         if os.path.exists(trace_path):
             os.remove(trace_path)
 
-    print("\n=== QEMU Executed Instruction Count (-d in_asm,exec,nochain -dfilter) ===")
+    is_exact = label == "nobist"
+    qual = "exact non-BIST" if is_exact else "upper bound incl. boot BIST"
+    avg_lbl = "avg" if is_exact else "upper_bound_avg"
+    print(f"\n=== QEMU Executed Instruction Count [{label}] (-d in_asm,exec,nochain -dfilter) ===")
     l2_tot = insns_by_fn.get("layer2_classify_event", 0)
     l1_tot = insns_by_fn.get("layer1_process_half", 0)
     if total_events > 0:
         print(
             f"  layer2_classify_event: total={l2_tot} insns, "
-            f"upper_bound_avg={l2_tot / total_events:.1f} insns/pulse ({total_events} parity pulses; incl. boot BIST calls)"
+            f"{avg_lbl}={l2_tot / total_events:.1f} insns/pulse ({total_events} parity pulses; {qual})"
         )
     else:
-        print(f"  layer2_classify_event: total={l2_tot} insns (incl. boot BIST calls)")
+        print(f"  layer2_classify_event: total={l2_tot} insns ({qual})")
     if samples_processed > 0:
         print(
             f"  layer1_process_half:   total={l1_tot} insns, "
-            f"upper_bound_avg={l1_tot / samples_processed:.1f} insns/sample-pair ({samples_processed} parity pairs; incl. boot BIST calls)"
+            f"{avg_lbl}={l1_tot / samples_processed:.1f} insns/sample-pair ({samples_processed} parity pairs; {qual})"
         )
     else:
-        print(f"  layer1_process_half:   total={l1_tot} insns (incl. boot BIST calls)")
+        print(f"  layer1_process_half:   total={l1_tot} insns ({qual})")
     return insns_by_fn, (l2_tot > 0 and l1_tot > 0)
 
 
@@ -537,6 +544,7 @@ def main() -> int:
     host_json = os.path.join("build", "parity_host.json")
     cpp_json = os.path.join("build", "parity_cpp.json")
     elf_parity = os.path.join("build", "hemopulse_mps2_parity.elf")
+    elf_nobist = os.path.join("build", "hemopulse_mps2_nobist.elf")
     elf_stall_l2 = os.path.join("build", "hemopulse_mps2_stall_l2.elf")
     elf_stall_l3_par = os.path.join("build", "hemopulse_mps2_stall_l3_parity.elf")
     elf_stall_l3_ovf = os.path.join("build", "hemopulse_mps2_stall_l3_ovf.elf")
@@ -681,13 +689,52 @@ def main() -> int:
     if not burst_ok:
         ok = False
 
-    # 10. Real QEMU instruction counting
-    _insns, ic_ok = count_qemu_instructions(
-        elf_parity, q.get("total_events", 0), q.get("samples", 0)
+    # 10. Build HP_SKIP_BIST measurement ELF and verify 18-field parity
+    compile_target_elf(elf_nobist, ["-DHP_USE_SHARED_STREAM", "-DHP_SKIP_BIST"])
+    q_nobist = parse_qemu_kv(run_qemu_elf(elf_nobist))
+    nobist_ok = check_three_way(h, m, q_nobist, "HP_SKIP_BIST (Measurement Parity)")
+    nobist_bist_ok = q_nobist.get("bist_ok") == 1
+    print(f"  HP_SKIP_BIST bist_ok={q_nobist.get('bist_ok')} bist_mask={q_nobist.get('bist_mask')} "
+          f"({'OK' if nobist_bist_ok else 'FAIL'})")
+    if not (nobist_ok and nobist_bist_ok):
+        ok = False
+
+    # 11. Real QEMU instruction counting (with_bist upper bound vs exact non-BIST)
+    insns_bist, ic_bist_ok = count_qemu_instructions(
+        elf_parity, q.get("total_events", 0), q.get("samples", 0), label="with_bist"
     )
-    if not ic_ok:
+    insns_nobist, ic_nobist_ok = count_qemu_instructions(
+        elf_nobist, q_nobist.get("total_events", 0), q_nobist.get("samples", 0), label="nobist"
+    )
+    if not (ic_bist_ok and ic_nobist_ok):
         print("  FAIL: QEMU instruction trace produced 0 counts.")
         ok = False
+    else:
+        ev_n = q_nobist.get("total_events", 0)
+        sp_n = q_nobist.get("samples", 0)
+        l2_bist = insns_bist.get("layer2_classify_event", 0)
+        l2_no = insns_nobist.get("layer2_classify_event", 0)
+        l1_bist = insns_bist.get("layer1_process_half", 0)
+        l1_no = insns_nobist.get("layer1_process_half", 0)
+        print("\n=== QEMU Instruction Count Delta (with_bist - nobist = BIST overhead) ===")
+        l2_diff = l2_bist - l2_no
+        l1_diff = l1_bist - l1_no
+        if ev_n > 0:
+            print(
+                f"  layer2_classify_event: nobist={l2_no} ({l2_no / ev_n:.1f}/pulse)  "
+                f"with_bist={l2_bist} ({l2_bist / ev_n:.1f}/pulse)  "
+                f"delta={l2_diff:+d} ({l2_diff / ev_n:+.1f}/pulse)"
+            )
+        else:
+            print(f"  layer2_classify_event: nobist={l2_no}  with_bist={l2_bist}  delta={l2_diff:+d}")
+        if sp_n > 0:
+            print(
+                f"  layer1_process_half:   nobist={l1_no} ({l1_no / sp_n:.1f}/pair)   "
+                f"with_bist={l1_bist} ({l1_bist / sp_n:.1f}/pair)   "
+                f"delta={l1_diff:+d} ({l1_diff / sp_n:+.1f}/pair)"
+            )
+        else:
+            print(f"  layer1_process_half:   nobist={l1_no}  with_bist={l1_bist}  delta={l1_diff:+d}")
 
     print(f"\n3-WAY PARITY & QEMU VERIFICATION: {'PASS' if ok else 'FAIL'}")
     print(

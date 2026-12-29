@@ -19,7 +19,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 7 0 obj
-<< /Length 28463 >>
+<< /Length 28402 >>
 stream
 q
 0.086 0.196 0.310 rg
@@ -193,7 +193,7 @@ q
 B
 Q
 BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 394.90 Tm (Flash size \(def/par\)) Tj ET
-BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 394.90 Tm (20,280 B / 39,940 B \(20 KB vec\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 394.90 Tm (20,488 B / 40,148 B \(20 KB vec\)) Tj ET
 BT /F2 6.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 271.26 394.90 Tm (INFO) Tj ET
 q
 0.969 0.980 0.992 rg
@@ -220,7 +220,7 @@ q
 B
 Q
 BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 349.30 Tm (3-way parity \(C/C++/M4\)) Tj ET
-BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 349.30 Tm (28/28 host==C++; QEMU exact) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 349.30 Tm (31/31 host==C++; QEMU exact) Tj ET
 BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 349.30 Tm (PASS) Tj ET
 q
 1.000 1.000 1.000 rg
@@ -229,7 +229,7 @@ q
 B
 Q
 BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 334.10 Tm (Compound & fault flags) Tj ET
-BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 334.10 Tm (28/28 incl. ch1_fault=0 cnt) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 334.10 Tm (31/31 incl. ch1_fault=0 cnt) Tj ET
 BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 334.10 Tm (PASS) Tj ET
 q
 0.969 0.980 0.992 rg
@@ -238,7 +238,7 @@ q
 B
 Q
 BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 318.90 Tm (UART CRC-16 frames) Tj ET
-BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 318.90 Tm (2212/2212 valid \(0 bad\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 318.90 Tm (2394/2394 valid \(0 bad\)) Tj ET
 BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 318.90 Tm (PASS) Tj ET
 q
 1.000 1.000 1.000 rg
@@ -247,7 +247,7 @@ q
 B
 Q
 BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 303.70 Tm (QEMU instr. count) Tj ET
-BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 303.70 Tm (L1:171.6 / L2:323.5 insns) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 303.70 Tm (L1:125.3 / L2:222.7 insns) Tj ET
 BT /F2 6.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 271.26 303.70 Tm (INFO) Tj ET
 BT /F2 6.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 289.80 Tm (Static SRAM Allocation \(32,768 B Linker Hard Cap\)) Tj ET
 q
@@ -531,8 +531,8 @@ BT /F1 5.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 439.50 612.10 Tm (Hybrid Q16.16 \(Ch
 BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 601.50 Tm (Volume-only thresholding collapses in the 16-36 fL overlap zone \(20-47%\) and mislabels) Tj ET
 BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 592.90 Tm (M-shape off-axis cells. Combining Ch2/Ch1 scatter, W_eff, and form factor hits) Tj ET
 BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 584.30 Tm (99.2-100% selective accuracy across normal, overlap_heavy, off_axis_heavy, and) Tj ET
-BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 575.70 Tm (domain_shift while abstaining on ambiguous_overlap \(285/290 UNKNOWN, 53.2% mean) Tj ET
-BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 567.10 Tm (conf\).) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 575.70 Tm (domain_shift while abstaining on ambiguous_overlap \(282/290 matched UNKNOWN,) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 567.10 Tm (97.2%, 53.2% conf\).) Tj ET
 q
 0.051 0.580 0.533 rg
 304.50 537.00 3.20 13.50 re
@@ -777,9 +777,9 @@ BT /F2 5.90 Tf 0.086 0.196 0.310 rg 1 0 0 1 310.50 267.20 Tm (Offline Trainer \(
 BT /F3 5.35 Tf 0.051 0.580 0.533 rg 1 0 0 1 310.50 257.20 Tm (Held-out ECE \(16 bins\): 0.0130  |  Poisson Lambert-W0 LUT err: 0.000265) Tj ET
 BT /F1 5.55 Tf 0.392 0.455 0.545 rg 1 0 0 1 310.50 247.70 Tm (MAF tiny_plt_noisy \(s=12\): 1t=31.2% | 2t=68.8% | 4t=93.0% | 8t=100% \(<=1 FP\).) Tj ET
 BT /F2 6.20 Tf 0.086 0.196 0.310 rg 1 0 0 1 304.50 234.70 Tm (Coincidence Correction Summary \(tau = 10 us\):) Tj ET
-BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 224.20 Tm (normal: 187->197 vs 188 \(-0.5%->+4.8%\)) Tj ET
-BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 216.40 Tm (very_high_conc: 414->483 vs 620 \(-33.2%->-22.1%\)) Tj ET
-BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 208.60 Tm (burst_20k: 787->978 vs 1594 \(-50.6%->-38.6%\)) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 224.20 Tm (normal: 187->189 vs 188 \(-0.5%->+0.5%\)) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 216.40 Tm (very_high_conc: 414->569 vs 620 \(-33.2%->-8.2%\)) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 208.60 Tm (burst_20k: 787->1337 vs 1594 \(-50.6%->-16.1%\)) Tj ET
 q
 0.051 0.580 0.533 rg
 304.50 183.30 3.20 13.50 re
@@ -797,13 +797,12 @@ BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 143.90 Tm (\225 Real Bugs Cau
 BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 135.50 Tm (\(1\) Seqlock double-buffer off-by-one; \(2\) M-shape double-negative exp\(+4.5\) in) Tj ET
 BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 127.60 Tm (pulse_gen.py; \(3\) .ARM.exidx overlapping .data LMA; \(4\) QEMU SYS_EXIT_EXTENDED) Tj ET
 BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 119.70 Tm (\(0x20\).) Tj ET
-BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 108.60 Tm (\225 80 MHz Bottleneck:) Tj ET
-BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 100.20 Tm (Classification fits with 3.7x margin \(327/1200 cyc\); software 5 MSPS capture saturates) Tj ET
-BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 92.30 Tm (80 MHz on burst_20k \(106.3%\). Move to 160+ MHz M4/M7 or hardware comparator/DMA) Tj ET
-BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 84.40 Tm (trigger on silicon.) Tj ET
-BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 73.30 Tm (\225 Hardware Roadmap:) Tj ET
-BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 64.90 Tm (Validate against benchtop analog front-end & fluidic polystyrene beads; add DMA-driven) Tj ET
-BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 57.00 Tm (hardware UART FIFO, watchdog recovery, and multi-seed calibration drift logs.) Tj ET
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 108.60 Tm (\225 80 MHz Bottleneck + RTL:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 100.20 Tm (SW L2 fits \(327/1200 cyc; 222.7 insns/pulse\), SW L1 hits 125.3 insns/pair \(106.3% @ 80M\).) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 92.30 Tm (Artix-7 RTL L1 \(0 DSP, 1,639 LUT, 942 FF, 68.5 MHz\) gives 13.7x headroom over 5 MSPS.) Tj ET
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 81.20 Tm (\225 Hardware Roadmap:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 72.80 Tm (Validate against benchtop analog front-end & fluidic polystyrene beads; add DMA-driven) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 64.90 Tm (hardware UART FIFO, watchdog recovery, and multi-seed calibration drift logs.) Tj ET
 q
 0.824 0.859 0.898 RG 0.50 w
 28.00 26.00 m 567.00 26.00 l S
@@ -825,5 +824,5 @@ xref
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-29076
+29015
 %%EOF

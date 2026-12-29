@@ -403,6 +403,248 @@ int main(void) {
         }
     }
 
+    /* 11. HP_FLG_AUTO_GAIN_REDUCE: fires on severe saturation, stays clear on nominal/mild */
+    {
+        Layer2State l2;
+        StatsSnapshot snap;
+
+        /* 11a: sat_corrupted_conc (6/20 = 30% sat, obs_rate = 5000 Hz < 12000 Hz) */
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 14u;
+        l2.sat_count = 6u;
+        l2.total_events = 20u;
+        layer2_finalize_snapshot(&l2, HP_FLG_ADC_SAT_CH1, 20000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if ((snap.active_flags & HP_FLG_AUTO_GAIN_REDUCE) == 0u ||
+            (snap.active_flags & (HP_FLG_HIGH_CONC | HP_FLG_AUTO_DILUTION)) != 0u) {
+            printf("FAIL: AUTO_GAIN_REDUCE sat_corrupted_conc flags=0x%x\n", snap.active_flags);
+            failures++;
+        }
+
+        /* 11b: high-rate 15% sat (3/20, obs_rate = 20000 Hz >= 12000 Hz) -> still flags */
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 17u;
+        l2.sat_count = 3u;
+        l2.total_events = 20u;
+        layer2_finalize_snapshot(&l2, HP_FLG_ADC_SAT_CH2, 5000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if ((snap.active_flags & HP_FLG_AUTO_GAIN_REDUCE) == 0u) {
+            printf("FAIL: AUTO_GAIN_REDUCE 15%% high-rate flags=0x%x\n", snap.active_flags);
+            failures++;
+        }
+
+        /* 11c: mild saturation (2/20 = 10% < 15%) -> must NOT fire */
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 18u;
+        l2.sat_count = 2u;
+        l2.total_events = 20u;
+        layer2_finalize_snapshot(&l2, HP_FLG_ADC_SAT_CH1, 20000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if ((snap.active_flags & HP_FLG_AUTO_GAIN_REDUCE) != 0u) {
+            printf("FAIL: AUTO_GAIN_REDUCE false positive at 10%% flags=0x%x\n", snap.active_flags);
+            failures++;
+        }
+
+        /* 11d: nominal clean stream (0 sat, no ADC_SAT flag) -> must NOT fire */
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 187u;
+        l2.plt_count = 75u;
+        l2.coincident_count = 1u;
+        l2.total_events = 263u;
+        layer2_finalize_snapshot(&l2, 0u, 250000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if ((snap.active_flags & HP_FLG_AUTO_GAIN_REDUCE) != 0u) {
+            printf("FAIL: AUTO_GAIN_REDUCE false positive on nominal flags=0x%x\n", snap.active_flags);
+            failures++;
+        } else {
+            printf("HP_FLG_AUTO_GAIN_REDUCE PASS (sat>=15%%/corrupt fires, 10%%/nominal clear)\n");
+        }
+    }
+
+    /* 12. Mid-run CH1_FAULT invalidates counts, indices, and ALL histogram bins */
+    {
+        Layer2State l2;
+        FlaggedEventRing fr;
+        PulseEvent ev;
+        ClassifyResult res;
+        StatsSnapshot snap;
+        uint32_t i;
+        int hist_nonzero = 0;
+
+        layer2_init(&l2, 0u);
+        FlaggedEventRing_init(&fr);
+
+        /* Feed pre-fault RBC + PLT + COINCIDENT events so counters, histograms, and indices populate. */
+        memset(&ev, 0, sizeof(ev));
+        ev.flags = (1u << HP_EVF_SUBPEAK_SHIFT);
+        ev.baseline_ch1 = 256u;
+        ev.baseline_ch2 = 256u;
+        for (i = 0u; i < 24u; ++i) {
+            ev.ts_start = 1000u + i * 1000u;
+            ev.width_samples = 120u;
+            ev.peak_ch1 = 900u;  /* ~90 fL RBC */
+            ev.peak_ch2 = 800u;
+            ev.auc_ch1 = 54000u; /* W_eff = 12.0 us */
+            ev.auc_ch2 = 43200u; /* S_ratio = 0.80 */
+            layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        }
+        for (i = 0u; i < 8u; ++i) {
+            ev.ts_start = 30000u + i * 1000u;
+            ev.width_samples = 70u;
+            ev.peak_ch1 = 100u;  /* ~10 fL PLT */
+            ev.peak_ch2 = 35u;
+            ev.auc_ch1 = 3500u;  /* W_eff = 7.0 us */
+            ev.auc_ch2 = 1120u;  /* S_ratio = 0.32 */
+            layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        }
+        ev.ts_start = 40000u;
+        ev.width_samples = 180u;
+        ev.peak_ch1 = 1600u; /* ~160 fL COINCIDENT */
+        ev.peak_ch2 = 1280u;
+        ev.auc_ch1 = 160000u;
+        ev.auc_ch2 = 128000u;
+        layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+
+        layer2_finalize_snapshot(&l2, 0u, 50000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if (snap.rbc_count == 0u || snap.plt_count == 0u ||
+            snap.mcv_fl_q16 == 0 || snap.mpv_fl_q16 == 0) {
+            printf("FAIL: mid-run CH1_FAULT setup produced empty pre-fault state\n");
+            failures++;
+        }
+
+        /* Now inject CH1_FAULT mid-run and finalize. */
+        layer2_finalize_snapshot(&l2, HP_FLG_CH1_FAULT, 60000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        for (i = 0u; i < HP_RBC_HIST_BINS; ++i) {
+            if (l2.rbc_hist[i] != 0u) hist_nonzero++;
+        }
+        for (i = 0u; i < HP_PLT_HIST_BINS; ++i) {
+            if (l2.plt_hist[i] != 0u) hist_nonzero++;
+        }
+        if ((snap.active_flags & HP_FLG_CH1_FAULT) == 0u ||
+            snap.rbc_count != 0u || snap.plt_count != 0u ||
+            snap.rbc_count_corrected != 0u || snap.plt_count_corrected != 0u ||
+            snap.mcv_fl_q16 != 0 || snap.rdw_pct_q16 != 0 ||
+            snap.mpv_fl_q16 != 0 || snap.coinc_loss_pct_q16 != 0 ||
+            hist_nonzero != 0) {
+            printf("FAIL: mid-run CH1_FAULT invalidation (rbc=%u plt=%u rbc_c=%u plt_c=%u mcv=%d rdw=%d mpv=%d loss=%d hnz=%d flags=0x%x)\n",
+                   snap.rbc_count, snap.plt_count, snap.rbc_count_corrected, snap.plt_count_corrected,
+                   snap.mcv_fl_q16, snap.rdw_pct_q16, snap.mpv_fl_q16, snap.coinc_loss_pct_q16,
+                   hist_nonzero, snap.active_flags);
+            failures++;
+        } else {
+            printf("Mid-run CH1_FAULT full invalidation PASS (counts/indices/all hist bins zeroed)\n");
+        }
+    }
+
+    /* 13. Coincidence doublet recovery conservation & rounding check */
+    {
+        Layer2State l2;
+        StatsSnapshot snap;
+
+        /* Parity-like mixture: rbc=5, plt=4, coinc=1 -> c_rbc2 = (5+4)/9 = 1 -> (7, 4) */
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 5u;
+        l2.plt_count = 4u;
+        l2.coincident_count = 1u;
+        l2.total_events = 10u;
+        layer2_finalize_snapshot(&l2, 0u, 5120u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if (snap.rbc_count_corrected != 7u || snap.plt_count_corrected != 4u ||
+            (snap.rbc_count_corrected + snap.plt_count_corrected) !=
+                (snap.rbc_count + snap.plt_count + 2u * snap.coincident_count)) {
+            printf("FAIL: doublet recovery (5,4,1) got (%u,%u)\n",
+                   snap.rbc_count_corrected, snap.plt_count_corrected);
+            failures++;
+        }
+
+        /* Zero single-cell mixture: rbc=0, plt=0, coinc=3 -> (6, 0) */
+        layer2_init(&l2, 0u);
+        l2.coincident_count = 3u;
+        l2.total_events = 3u;
+        layer2_finalize_snapshot(&l2, 0u, 5000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if (snap.rbc_count_corrected != 6u || snap.plt_count_corrected != 0u) {
+            printf("FAIL: doublet recovery (0,0,3) got (%u,%u)\n",
+                   snap.rbc_count_corrected, snap.plt_count_corrected);
+            failures++;
+        } else {
+            printf("Doublet recovery conservation PASS (5,4,1->7,4; 0,0,3->6,0)\n");
+        }
+    }
+
+    /* 14. Consecutive silent-Ch2 latch (< 50% total) & unclipped TRUNC_END -> COINCIDENT */
+    {
+        Layer2State l2;
+        FlaggedEventRing fr;
+        PulseEvent ev;
+        ClassifyResult res;
+        StatsSnapshot snap;
+        uint32_t i;
+
+        /* 14a: 20 healthy RBCs + 12 consecutive silent-Ch2 RBCs (12/32 = 37.5% < 50%) */
+        layer2_init(&l2, 0u);
+        FlaggedEventRing_init(&fr);
+        memset(&ev, 0, sizeof(ev));
+        ev.flags = (1u << HP_EVF_SUBPEAK_SHIFT);
+        ev.width_samples = 120u;
+        ev.peak_ch1 = 900u;
+        ev.auc_ch1 = 54000u;
+        ev.baseline_ch1 = 256u;
+        ev.baseline_ch2 = 256u;
+        for (i = 0u; i < 20u; ++i) {
+            ev.ts_start = 1000u + i * 1000u;
+            ev.peak_ch2 = 800u;
+            ev.auc_ch2 = 43200u;
+            layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        }
+        if ((l2.ch2_fault_latched != 0u)) {
+            printf("FAIL: CH2_FAULT latched falsely on healthy pulses\n");
+            failures++;
+        }
+        for (i = 0u; i < 12u; ++i) {
+            ev.ts_start = 25000u + i * 1000u;
+            ev.peak_ch2 = 4u;
+            ev.auc_ch2 = 120u; /* < 120 * 3 = 360 */
+            layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        }
+        layer2_finalize_snapshot(&l2, 0u, 50000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        if ((snap.active_flags & HP_FLG_CH2_FAULT) == 0u || l2.ch2_fault_latched == 0u) {
+            printf("FAIL: consecutive CH2_FAULT latch missed 12/32 (flags=0x%x)\n", snap.active_flags);
+            failures++;
+        }
+
+        /* 14b: unclipped TRUNC_END -> COINCIDENT (not SAT); clipped SAT_CH1 -> ARTIFACT_SAT */
+        layer2_init(&l2, 0u);
+        FlaggedEventRing_init(&fr);
+        memset(&ev, 0, sizeof(ev));
+        ev.ts_start = 2000u;
+        ev.width_samples = 512u;
+        ev.peak_ch1 = 1300u;
+        ev.peak_ch2 = 900u;
+        ev.auc_ch1 = 300000u;
+        ev.auc_ch2 = 220000u;
+        ev.flags = HP_EVF_TRUNC_END | (3u << HP_EVF_SUBPEAK_SHIFT);
+        layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        if (res.class_id != HP_CLS_COINCIDENT || l2.coincident_count != 1u || l2.sat_count != 0u) {
+            printf("FAIL: unclipped TRUNC_END got cls=%u coinc=%u sat=%u\n",
+                   res.class_id, l2.coincident_count, l2.sat_count);
+            failures++;
+        }
+        ev.flags = HP_EVF_SAT_CH1 | HP_EVF_TRUNC_END | (1u << HP_EVF_SUBPEAK_SHIFT);
+        ev.peak_ch1 = 4095u;
+        layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        if (res.class_id != HP_CLS_ARTIFACT_SAT || l2.sat_count != 1u) {
+            printf("FAIL: clipped SAT_CH1|TRUNC_END got cls=%u sat=%u\n",
+                   res.class_id, l2.sat_count);
+            failures++;
+        } else {
+            printf("CH2 consecutive latch & TRUNC_END->COINCIDENT PASS\n");
+        }
+    }
+
     if (failures == 0) {
         printf("UNIT TESTS: ALL PASSED\n");
     }

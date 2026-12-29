@@ -56,7 +56,7 @@ TARGET_SRCS := \
 	$(FREERTOS_DIR)/tasks.c \
 	$(FREERTOS_DIR)/portable/GCC/ARM_CM3/port.c
 
-.PHONY: all host model train test test-unit target audit-elf qemu parity-qemu demo plots report-pdf fetch-freertos clean
+.PHONY: all host model train test test-unit target audit-elf qemu parity-qemu demo plots report-pdf verify-rtl hidden-test fetch-freertos clean
 
 all: host model
 
@@ -114,6 +114,12 @@ plots:
 
 report-pdf:
 	$(PYTHON) tools/build_report_pdf.py
+
+verify-rtl:
+	$(PYTHON) tools/verify_rtl.py
+
+hidden-test: host
+	$(PYTHON) tools/hidden_gen_sim.py
 
 clean:
 	rm -rf $(BUILD_DIR)

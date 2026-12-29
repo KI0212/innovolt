@@ -77,6 +77,7 @@ typedef enum {
 #define HP_FLG_L3_DROP            (1u << 15)
 #define HP_FLG_BIST_FAIL          (1u << 16)
 #define HP_FLG_CALIBRATED         (1u << 17)
+#define HP_FLG_AUTO_GAIN_REDUCE   (1u << 18)
 
 /* Exact 32-byte raw waveform envelope passed Layer 1 -> Layer 2. */
 typedef struct {

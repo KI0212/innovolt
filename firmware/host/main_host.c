@@ -287,19 +287,19 @@ int main(int argc, char **argv) {
             (void)layer3_flush_pending(&g_l3, mock_uart_write, &g_uart);
             tries++;
         }
-        tries = 0u;
-        while (!layer3_publish_histograms(&g_l3, &g_l2, mock_uart_write, &g_uart) && tries < 64u) {
-            tries++;
-        }
     }
 
-    /* Record pre-summary rolling digest on snapshot; final authoritative digest is emitted via HP_MSG_LOG_DIGEST. */
+    /* Finalize snapshot BEFORE emitting histograms so mid-run CH1_FAULT zeroes emitted bins. */
     layer2_set_log_digest(&g_l2, g_l3.log_hash);
     layer2_finalize_snapshot(&g_l2, g_l1.sticky_health_flags, g_l1.total_samples,
                              g_l1.l1_drop_cnt, g_l1.l1_overrun_cnt);
 
     if (!stall_l3) {
         uint32_t tries = 0u;
+        while (!layer3_publish_histograms(&g_l3, &g_l2, mock_uart_write, &g_uart) && tries < 64u) {
+            tries++;
+        }
+        tries = 0u;
         while (!layer3_publish_summary(&g_l3, &g_l2, mock_uart_write, &g_uart) && tries < 64u) {
             tries++;
         }
