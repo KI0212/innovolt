@@ -251,6 +251,12 @@ def make_condition_spec(
         s.overlap_frac = 0.12
         s.off_axis_frac = 0.08
         s.expected_flags = []
+    elif condition == "ambiguous_overlap":
+        # Borderline scatter ratio (~0.54) in 16-36 fL overlap zone to trigger UNKNOWN abstention.
+        s.rbc_frac = 0.0
+        s.overlap_frac = 1.0
+        s.off_axis_frac = 0.0
+        s.expected_flags = []
     elif condition == "burst_20k":
         s.duration_s = 0.10
         s.rate_hz_override = 20000.0
@@ -268,6 +274,7 @@ ALL_CONDITIONS = [
     "macrocytic",
     "high_anisocytosis",
     "overlap_heavy",
+    "ambiguous_overlap",
     "off_axis_heavy",
     "partial_clog",
     "bubble",
@@ -315,6 +322,11 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             return "OFF_AXIS", "m_shape", vol, k_ri, fwhm
         r3 = rng.random()
         if force_kind == "overlap" or (force_kind is None and r3 < spec.overlap_frac):
+            if spec.condition == "ambiguous_overlap":
+                vol = rng.uniform(20.0, 32.0)
+                k_ri = _clip(rng.gauss(0.54, 0.025), 0.46, 0.62)
+                fwhm = rng.uniform(8.5, 11.0)
+                return "UNKNOWN", "ambiguous", vol, k_ri, fwhm
             if rng.random() < 0.5:
                 vol = rng.uniform(18.5, 33.5)
                 k_ri = _clip(rng.gauss(0.30, 0.055) + spec.scatter_shift, 0.12, 0.50)

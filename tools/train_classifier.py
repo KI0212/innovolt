@@ -184,6 +184,24 @@ def main() -> None:
             q_acc_ok += int(pq == y)
 
     conf_lut = _build_conf_lut(vx, vy, w_q, b_q, abstain_q)
+    # Compute Expected Calibration Error (ECE) on independent held-out set (seed=303)
+    ex, ey = _gen_overlap_samples(2000, seed=303)
+    bin_n = [0] * CONF_LUT_SIZE
+    bin_ok = [0] * CONF_LUT_SIZE
+    bin_conf = [0.0] * CONF_LUT_SIZE
+    for x, y in zip(ex, ey):
+        sq = b_q
+        for j in range(4):
+            sq += (w_q[j] * f_to_q16(x[j])) >> 16
+        pred = 1 if sq >= 0 else 0
+        idx = min(CONF_LUT_SIZE - 1, int((abs(sq) / Q16_ONE) / 6.0 * CONF_LUT_SIZE))
+        bin_n[idx] += 1
+        bin_ok[idx] += int(pred == y)
+        bin_conf[idx] += conf_lut[idx] / 255.0
+    ece = sum(abs((bin_ok[i] / bin_n[i]) - (bin_conf[i] / bin_n[i])) * (bin_n[i] / len(ey))
+              for i in range(CONF_LUT_SIZE) if bin_n[i] > 0)
+    print(f"Held-out Q16.16 ECE (16b): {ece:.4f}")
+
     poisson_lut = [
         f_to_q16(lambert_w0_neg(POISSON_X_MAX * i / (POISSON_LUT_SIZE - 1)))
         for i in range(POISSON_LUT_SIZE)

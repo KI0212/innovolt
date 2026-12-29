@@ -514,9 +514,15 @@ void layer2_finalize_snapshot(Layer2State *st,
             if (rdw_q16 > HP_THR_ANISO_RDW_Q16)      flags |= HP_FLG_HIGH_ANISOCYTOSIS;
         }
 
-        /* Partial aperture clog detection from population effective width EMA. */
-        if (st->weff_ema_samples >= 8u && st->weff_ema_us_q16 >= HP_THR_CLOG_WEFF_US_Q16) {
-            flags |= HP_FLG_PARTIAL_CLOG;
+        /* Partial aperture clog detection: width growth + rate drop (classic clog),
+         * OR severe width growth warning alone (catches clog even during compound high-conc). */
+        if (st->weff_ema_samples >= 8u && total_samples > 0u) {
+            uint32_t obs_rate_hz = (uint32_t)(((uint64_t)st->total_events * 5000000ull) / (uint64_t)total_samples);
+            int rate_dropped = (obs_rate_hz < 4500u); /* > 25% below 6,000/s nominal */
+            if ((st->weff_ema_us_q16 >= HP_THR_CLOG_WEFF_US_Q16 && rate_dropped) ||
+                (st->weff_ema_us_q16 >= HP_THR_CLOG_WEFF_HARD_Q16)) {
+                flags |= HP_FLG_PARTIAL_CLOG;
+            }
         }
 
         /* Paralyzable Poisson coincidence correction via Flash LUT (tau = 10 us). */

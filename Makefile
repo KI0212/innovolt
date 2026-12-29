@@ -55,7 +55,7 @@ TARGET_SRCS := \
 	$(FREERTOS_DIR)/tasks.c \
 	$(FREERTOS_DIR)/portable/GCC/ARM_CM3/port.c
 
-.PHONY: all host model train test target audit-elf qemu fetch-freertos clean
+.PHONY: all host model train test test-unit target audit-elf qemu parity-qemu demo fetch-freertos clean
 
 all: host model
 
@@ -71,8 +71,19 @@ host: $(BUILD_DIR) firmware/common/model_params.h $(HOST_SRCS)
 model: $(BUILD_DIR) firmware/common/model_params.h $(MODEL_SRCS)
 	$(CXX) $(CXXFLAGS) -o $(BUILD_DIR)/hemopulse_model $(MODEL_SRCS)
 
-test: host model
+test-unit: $(BUILD_DIR) firmware/common/model_params.h tools/test_q16_bounds.c $(COMMON_SRCS)
+	$(CC) -Wall -Wextra -Werror -std=c11 -O2 -Ifirmware/common \
+		-o $(BUILD_DIR)/test_q16_bounds tools/test_q16_bounds.c $(COMMON_SRCS) -lm
+	./$(BUILD_DIR)/test_q16_bounds
+
+test: host model test-unit
 	$(PYTHON) tools/run_testbench.py
+
+parity-qemu: host model
+	$(PYTHON) tools/run_qemu_parity.py
+
+demo: host
+	bash tools/demo.sh
 
 fetch-freertos:
 	@if [ ! -d "$(FREERTOS_DIR)" ]; then \

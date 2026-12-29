@@ -29,16 +29,22 @@ python3 tools/train_classifier.py
 # 2. Build Host C firmware + C++ behavioural model
 make host model
 
-# 3. Run automated test bench (datasets, accuracy, error budget, burst/stall, C-vs-C++ equivalence)
-python3 tools/run_testbench.py
+# 3. Run unit tests + automated 23-case test bench (accuracy, FP32 error budget, CPU load, burst/stall, C-vs-C++)
+make test
 
 # 4. Build ARM Cortex-M4 QEMU (mps2-an386) FreeRTOS ELF, audit FPU/soft-float/SRAM, and run on QEMU
 make target audit-elf qemu
+
+# 5. Run 3-way bit-exact parity (Host C == C++ Model == QEMU Cortex-M4) on shared 5,120-sample stream
+make parity-qemu
+
+# 6. Run live compound, fault, ambiguous-overlap (UNKNOWN), and domain-shift demo
+make demo
 ```
 
 ## Layout
 
-- `docs/` — architecture summary, synthetic pulse model spec, FMEA table
+- `docs/` — architecture summary, synthetic pulse model spec, FMEA table, 1-page report, [study guide](docs/study_guide.md)
 - `firmware/common/` — pure-C Q16.16 core (`q16`, `spsc_ring`, `protocol`, `layer1_capture`, `layer2_classify`, `layer3_telemetry`, generated `model_params.h`)
 - `firmware/host/` — standalone host C binary with mock dual-ADC/DMA/UART and priority scheduler
 - `firmware/target_mps2_an386/` — bare-metal startup, 32 KB SRAM linker script, FreeRTOS static-only port (`ARM_CM3`, zero FPU), CMSDK UART0, `DWT->CYCCNT` timing

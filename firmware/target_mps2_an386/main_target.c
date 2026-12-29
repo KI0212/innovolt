@@ -40,6 +40,7 @@ static volatile uint32_t g_run_done = 0u;
 static volatile uint32_t g_uart_bytes_tx = 0u;
 static volatile uint32_t g_uart_frames_tx = 0u;
 
+#ifndef HP_USE_SHARED_STREAM
 /* Deterministic integer-only synthetic test waveform generator (zero float). */
 static uint32_t g_rng = 0x12345678u;
 static int32_t next_noise(void) {
@@ -98,6 +99,7 @@ static void fill_demo_half(AdcSamplePair *buf, uint32_t half_idx) {
         stamp_para(buf, HP_DMA_HALF_SAMPLES, 245, 50, 880, 740);
     }
 }
+#endif /* HP_USE_SHARED_STREAM */
 
 static void qemu_semihost_exit(uint32_t code) {
     /* On ARMv7-M semihosting, SYS_EXIT_EXTENDED (0x20) takes a 2-word block
@@ -121,14 +123,30 @@ static uint32_t count_uart_write(const uint8_t *data, uint32_t len, void *ctx) {
 }
 
 /* Layer 1: Highest priority. Zero classifier logic. Never blocks on L2/L3. */
+#ifdef HP_USE_SHARED_STREAM
+#include "demo_stream.h"
+#endif
+
 static void Pulse_ISR_Task(void *arg) {
     uint32_t half_idx;
+#ifdef HP_USE_SHARED_STREAM
+    const uint32_t total_halves = HP_DEMO_STREAM_HALVES;
+#else
     const uint32_t total_halves = 21u; /* 1 settling + 20 active half-buffers */
+#endif
     (void)arg;
 
     for (half_idx = 0u; half_idx < total_halves; ++half_idx) {
         uint8_t buf_sel = (uint8_t)(half_idx & 1u);
+#ifdef HP_USE_SHARED_STREAM
+        uint32_t j;
+        uint32_t base = half_idx * HP_DMA_HALF_SAMPLES;
+        for (j = 0u; j < HP_DMA_HALF_SAMPLES; ++j) {
+            g_dma_buf[buf_sel][j] = HP_DEMO_STREAM[base + j];
+        }
+#else
         fill_demo_half(g_dma_buf[buf_sel], half_idx);
+#endif
         layer1_process_half(&g_l1, g_dma_buf[buf_sel], HP_DMA_HALF_SAMPLES, &g_event_ring);
         xTaskNotifyGive(g_h_l2);
         vTaskDelay(1u);

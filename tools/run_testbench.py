@@ -301,6 +301,15 @@ def main() -> int:
         if tag == "ch1_fault" and (c_sum["rbc_count"] != 0 or c_sum["plt_count"] != 0):
             print("  [FAIL] ch1_fault reported non-zero counts!")
             all_ok = False
+        if tag == "ambiguous_overlap":
+            unk_rows = [r for r in ev_rows if int(r["class_id"]) == 4]
+            bad_unk = [r for r in unk_rows if int(r["confidence_q8"]) >= 160 or (int(r["feature_mask"]) & (1 << 8)) == 0]
+            if c_sum["unknown_count"] == 0 or bad_unk:
+                print(f"  [FAIL] ambiguous_overlap: unknown={c_sum['unknown_count']} bad_unk={len(bad_unk)}")
+                all_ok = False
+            else:
+                avg_c = sum(int(r["confidence_q8"]) for r in unk_rows) / len(unk_rows) / 2.55
+                print(f"  [INFO] ambiguous_overlap: {len(unk_rows)} UNKNOWN events, mean conf={avg_c:.1f}%, margin-low flag=OK")
 
         report_cases.append({
             "tag": tag,
@@ -384,6 +393,53 @@ def main() -> int:
     if not l2_stall_ok or not l3_stall_ok:
         all_ok = False
 
+    # 4b. Full-stream FP32 vs Q16.16 histogram index error budget
+    print("\n=== Full-Stream FP32 vs Q16.16 Index Error Budget ===")
+    print(f"{'Condition':<20} {'dMCV(fL)':>10} {'dRDW(%)':>10} {'dMPV(fL)':>10}")
+    err_rows = []
+    for tag in ("normal", "microcytic", "macrocytic", "high_anisocytosis", "overlap_heavy"):
+        c_sum = json.load(open(os.path.join(OUT_DIR, f"{tag}_host.json"), encoding="utf-8"))
+        ev_rows = read_events_csv(os.path.join(OUT_DIR, f"{tag}_host.csv"))
+        rbc_bins = [0] * 128
+        plt_bins = [0] * 64
+        for r in ev_rows:
+            cid = int(r["class_id"])
+            v = int(r["height_fl_q16"]) / 65536.0
+            if cid == 0:
+                rbc_bins[max(0, min(127, int(v) >> 1))] += 1
+            elif cid == 1:
+                plt_bins[max(0, min(63, int(v * 2.0)))] += 1
+        rtot = sum(rbc_bins)
+        mcv_fp = sum((2 * i + 1) * c for i, c in enumerate(rbc_bins)) / rtot if rtot else 0.0
+        var_fp = sum(((2 * i + 1) - mcv_fp) ** 2 * c for i, c in enumerate(rbc_bins)) / rtot if rtot else 0.0
+        rdw_fp = ((var_fp ** 0.5) / mcv_fp * 100.0) if mcv_fp > 0 else 0.0
+        ptot = sum(plt_bins)
+        mpv_fp = sum((i + 0.5) * 0.5 * c for i, c in enumerate(plt_bins)) / ptot if ptot else 0.0
+        dm = abs(c_sum["mcv_fl_q16"] / 65536.0 - mcv_fp)
+        dr = abs(c_sum["rdw_pct_q16"] / 65536.0 - rdw_fp)
+        dp = abs(c_sum["mpv_fl_q16"] / 65536.0 - mpv_fp)
+        print(f"{tag:<20} {dm:>10.5f} {dr:>10.5f} {dp:>10.5f}")
+        err_rows.append({"tag": tag, "dmcv_fl": round(dm, 6), "drdw_pct": round(dr, 6), "dmpv_fl": round(dp, 6)})
+
+    # 4c. Explicit CPU Load % table (80 MHz reference vs 160 MHz headroom)
+    print("\n=== Estimated CPU Load % (from C++ Cortex-M4 CycleModel) ===")
+    print(f"{'Condition':<18} {'Rate(ev/s)':>11} {'L1@80M':>8} {'L2@80M':>8} {'Tot@80M':>9} {'Tot@160M':>9}")
+    cpu_rows = []
+    for tag in ("normal", "high_count", "burst_20k"):
+        cpp_s = json.load(open(os.path.join(OUT_DIR, f"{tag}_cpp.json"), encoding="utf-8"))
+        dur_s = cpp_s["samples_processed"] / 5_000_000.0
+        rate = cpp_s["total_events"] / dur_s
+        l1_80 = (cpp_s["l1_cycles_per_sample_est"] / 16.0) * 100.0
+        l2_80 = (cpp_s["l2_mean_cycles_est"] * rate / 80_000_000.0) * 100.0
+        tot_80 = l1_80 + l2_80
+        tot_160 = tot_80 * 0.5
+        print(f"{tag:<18} {rate:>11.0f} {l1_80:>7.1f}% {l2_80:>7.1f}% {tot_80:>8.1f}% {tot_160:>8.1f}%")
+        cpu_rows.append({
+            "tag": tag, "rate_hz": round(rate, 1),
+            "l1_pct_80mhz": round(l1_80, 2), "l2_pct_80mhz": round(l2_80, 2),
+            "total_pct_80mhz": round(tot_80, 2), "total_pct_160mhz": round(tot_160, 2),
+        })
+
     # 5. Summary
     print("\n=== Hard Constraints Summary (Host + C++ Model) ===")
     print(f"C-vs-C++ equivalence : {eq_pass}/{len(cases)}")
@@ -407,6 +463,8 @@ def main() -> int:
         "cases": report_cases,
         "baseline_vs_hybrid": comp_rows,
         "maf_sweep": maf_rows,
+        "fp32_vs_q16_index_error": err_rows,
+        "cpu_load": cpu_rows,
     }
     out_report = os.path.join("build", "testbench_report.json")
     with open(out_report, "w", encoding="utf-8") as f:

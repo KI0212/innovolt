@@ -558,7 +558,14 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             if (out.mcv_fl_q16 > HP_THR_MACROCYTIC_MCV_Q16) flags |= kFlgMacro;
             if (out.rdw_pct_q16 > HP_THR_ANISO_RDW_Q16) flags |= kFlgAniso;
         }
-        if (weff_ema_n >= 8u && weff_ema >= HP_THR_CLOG_WEFF_US_Q16) flags |= kFlgClog;
+        if (weff_ema_n >= 8u && n_total > 0u) {
+            uint32_t obs_rate_hz = static_cast<uint32_t>((static_cast<uint64_t>(out.total_events) * 5000000ULL) / n_total);
+            bool rate_dropped = (obs_rate_hz < 4500u);
+            if ((weff_ema >= HP_THR_CLOG_WEFF_US_Q16 && rate_dropped) ||
+                (weff_ema >= HP_THR_CLOG_WEFF_HARD_Q16)) {
+                flags |= kFlgClog;
+            }
+        }
 
         if (n_total > 0u && obs_events > 0u) {
             uint64_t x_num = static_cast<uint64_t>(obs_events) * 50ULL;
