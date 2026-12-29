@@ -1,0 +1,829 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R /F3 6 0 R >> >> /Contents 7 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Length 28463 >>
+stream
+q
+0.086 0.196 0.310 rg
+0.00 774.00 595.00 68.00 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+0.00 770.00 595.00 4.00 re
+f
+Q
+BT /F2 16.50 Tf 1.000 1.000 1.000 rg 1 0 0 1 28.00 813.00 Tm (HemoPulse \227 1-Page Technical Report) Tj ET
+BT /F1 7.40 Tf 0.820 0.900 0.950 rg 1 0 0 1 28.00 797.00 Tm (INNOVOLT PS 01  |  Deterministic 3-Layer Fixed-Point Hematology DSP  |  FreeRTOS V11.1.0 \(ARM Cortex-M4\)) Tj ET
+BT /F1 6.60 Tf 0.680 0.820 0.890 rg 1 0 0 1 28.00 784.00 Tm (Pure C \(ARM_CM3 port, -mfloat-abi=soft, zero heap\) + Independent C++17 CycleModel + QEMU mps2-an386 3-Way Parity) Tj ET
+q
+0.118 0.227 0.373 rg
+0.051 0.580 0.533 RG 0.80 w
+449.00 791.00 118.00 34.00 re
+B
+Q
+BT /F2 6.60 Tf 1.000 1.000 1.000 rg 1 0 0 1 468.60 813.00 Tm (ZERO FLOAT  |  < 32 KB) Tj ET
+BT /F3 5.70 Tf 0.560 0.940 0.890 rg 1 0 0 1 465.25 801.00 Tm (L2 MAX: 327 CYC \(4.09 us\)) Tj ET
+q
+0.996 0.953 0.780 rg
+0.851 0.467 0.024 RG 0.45 w
+28.00 751.00 539.00 13.00 re
+B
+Q
+BT /F2 6.00 Tf 0.570 0.250 0.050 rg 1 0 0 1 125.38 755.30 Tm (DISCLAIMER: Academic exercise only. Synthetic dual-channel pulse streams; not intended for clinical or diagnostic use.) Tj ET
+q
+0.051 0.580 0.533 rg
+28.00 726.50 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 35.50 729.60 Tm (1. 3-Layer RTOS Architecture) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+28.00 724.50 m 290.50 724.50 l S
+Q
+q
+0.969 0.980 0.992 rg
+0.118 0.227 0.373 RG 0.75 w
+28.00 676.50 46.00 38.00 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 31.54 699.00 Tm (5 MSPS ADC) Tj ET
+BT /F1 5.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 38.19 687.00 Tm (DMA 4 KB) Tj ET
+q
+0.086 0.196 0.310 rg
+0.086 0.196 0.310 RG 0.75 w
+84.00 676.50 61.00 38.00 re
+B
+Q
+BT /F2 6.20 Tf 1.000 1.000 1.000 rg 1 0 0 1 98.42 699.00 Tm (L1 Capture) Tj ET
+BT /F1 5.50 Tf 0.860 0.940 0.960 rg 1 0 0 1 100.03 687.00 Tm (Prio 4 | Q16) Tj ET
+q
+0.051 0.580 0.533 rg
+0.051 0.580 0.533 RG 0.75 w
+155.00 676.50 61.00 38.00 re
+B
+Q
+BT /F2 6.20 Tf 1.000 1.000 1.000 rg 1 0 0 1 168.35 699.00 Tm (L2 Classify) Tj ET
+BT /F1 5.50 Tf 0.860 0.940 0.960 rg 1 0 0 1 171.03 687.00 Tm (Prio 2 | Q16) Tj ET
+q
+0.118 0.227 0.373 rg
+0.118 0.227 0.373 RG 0.75 w
+226.00 676.50 64.00 38.00 re
+B
+Q
+BT /F2 6.20 Tf 1.000 1.000 1.000 rg 1 0 0 1 237.56 699.00 Tm (L3 Telemetry) Tj ET
+BT /F1 5.50 Tf 0.860 0.940 0.960 rg 1 0 0 1 245.13 687.00 Tm (Prio 1 | TX) Tj ET
+q
+0.392 0.455 0.545 RG 0.85 w
+74.00 695.50 m 82.00 695.50 l S
+Q
+q
+0.392 0.455 0.545 rg
+81.40 697.90 m
+84.00 695.50 l
+81.40 693.10 l
+h f Q
+BT /F1 4.80 Tf 0.392 0.455 0.545 rg 1 0 0 1 74.87 717.30 Tm (IRQ) Tj ET
+q
+0.392 0.455 0.545 RG 0.85 w
+145.00 695.50 m 153.00 695.50 l S
+Q
+q
+0.392 0.455 0.545 rg
+152.40 697.90 m
+155.00 695.50 l
+152.40 693.10 l
+h f Q
+BT /F1 4.80 Tf 0.392 0.455 0.545 rg 1 0 0 1 143.66 717.30 Tm (SPSC) Tj ET
+q
+0.392 0.455 0.545 RG 0.85 w
+216.00 695.50 m 224.00 695.50 l S
+Q
+q
+0.392 0.455 0.545 rg
+223.40 697.90 m
+226.00 695.50 l
+223.40 693.10 l
+h f Q
+BT /F1 4.80 Tf 0.392 0.455 0.545 rg 1 0 0 1 215.38 717.30 Tm (SeqL) Tj ET
+BT /F3 5.00 Tf 0.392 0.455 0.545 rg 1 0 0 1 52.75 667.00 Tm (L1->L2: 256x32 B \(8 KB\) | L2->L3: 64x24 B \(1.5 KB\) | Seqlock | No Mutex) Tj ET
+BT /F2 7.00 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 657.50 Tm (\225 L1 Capture \(Prio 4\):) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 648.30 Tm (DMA double-buffer \(2x512x4 B = 4 KB, 102.4 us/half @ 5 MSPS\), 4-tap shift-only) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 639.60 Tm (MAF, idle-gated Q16.16 baseline & MAD tracker, 4-sample debounce, generic 32 B) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 630.90 Tm (PulseEvent. Zero classifier logic.) Tj ET
+BT /F2 7.00 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 618.00 Tm (\225 L2 Classify \(Prio 2\):) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 608.80 Tm (Domain-scaled Q16.16 features \(V_fl, W_eff, form factor, scatter ratio, dip depth,) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 600.10 Tm (peak symmetry\). Gates: bubble, sat, noise, M-shape off-axis, EMA-adaptive) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 591.40 Tm (coincidence. 4-feature overlap linear model + UNKNOWN abstention.) Tj ET
+BT /F2 7.00 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 578.50 Tm (\225 Indices & Physics:) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 569.30 Tm (128-bin RBC \(0-254 fL\) & 64-bin PLT \(0-31.5 fL\) histograms; uint64) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 560.60 Tm (MCV/RDW/MPV via integer isqrt_u64. 128-entry Flash Lambert-W0 Poisson LUT) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 551.90 Tm (\(tau=10 us\); compound-safe independent flag bitmask.) Tj ET
+BT /F2 7.00 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 539.00 Tm (\225 L3 Telemetry \(Prio 1\):) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 529.80 Tm (Non-blocking resumable TX reading lock-free seqlock snapshots. CRC-16/CCITT) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 521.10 Tm (framing \(0xA5 0x5A\) for SUMMARY, FLAGGED, chunked 32-bin HISTOGRAM, and) Tj ET
+BT /F1 6.70 Tf 0.059 0.090 0.165 rg 1 0 0 1 35.00 512.40 Tm (rolling FNV-1a LOG_DIGEST.) Tj ET
+q
+0.051 0.580 0.533 rg
+28.00 478.00 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 35.50 481.10 Tm (2. Hard Constraints & Memory Budget) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+28.00 476.00 m 290.50 476.00 l S
+Q
+q
+0.086 0.196 0.310 rg
+28.00 450.80 262.50 15.20 re
+f
+Q
+BT /F2 6.50 Tf 1.000 1.000 1.000 rg 1 0 0 1 32.00 455.60 Tm (Constraint) Tj ET
+BT /F2 6.50 Tf 1.000 1.000 1.000 rg 1 0 0 1 126.00 455.60 Tm (Measured Result) Tj ET
+BT /F2 6.50 Tf 1.000 1.000 1.000 rg 1 0 0 1 264.59 455.60 Tm (Status) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 435.60 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 440.50 Tm (Fixed-point / no FPU) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 440.50 Tm (0 soft-float, 0 VFP ops) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 440.50 Tm (PASS) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 420.40 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 425.30 Tm (L2 classify latency) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 425.30 Tm (Max 327 cyc \(4.09 us <= 15 us\)) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 425.30 Tm (PASS) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 405.20 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 410.10 Tm (Total SRAM \(<32 KB\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 410.10 Tm (22,384 B par \(10,384 B free\)) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 410.10 Tm (PASS) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 390.00 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 394.90 Tm (Flash size \(def/par\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 394.90 Tm (20,280 B / 39,940 B \(20 KB vec\)) Tj ET
+BT /F2 6.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 271.26 394.90 Tm (INFO) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 374.80 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 379.70 Tm (Stack HWM free \(w\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 379.70 Tm (L1:202/256  L2:321/384  L3:295/384) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 379.70 Tm (PASS) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 359.60 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 364.50 Tm (Burst & stall \(0 drop\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 364.50 Tm (23.3k/s; 10ms L2 peak 178/256) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 364.50 Tm (PASS) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 344.40 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 349.30 Tm (3-way parity \(C/C++/M4\)) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 349.30 Tm (28/28 host==C++; QEMU exact) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 349.30 Tm (PASS) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 329.20 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 334.10 Tm (Compound & fault flags) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 334.10 Tm (28/28 incl. ch1_fault=0 cnt) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 334.10 Tm (PASS) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 314.00 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 318.90 Tm (UART CRC-16 frames) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 318.90 Tm (2212/2212 valid \(0 bad\)) Tj ET
+BT /F2 6.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.59 318.90 Tm (PASS) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+28.00 298.80 262.50 15.20 re
+B
+Q
+BT /F2 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 303.70 Tm (QEMU instr. count) Tj ET
+BT /F3 5.55 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 303.70 Tm (L1:171.6 / L2:323.5 insns) Tj ET
+BT /F2 6.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 271.26 303.70 Tm (INFO) Tj ET
+BT /F2 6.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 289.80 Tm (Static SRAM Allocation \(32,768 B Linker Hard Cap\)) Tj ET
+q
+0.910 0.940 0.960 rg
+0.824 0.859 0.898 RG 0.55 w
+28.00 269.80 262.50 15.00 re
+B
+Q
+q
+0.310 0.275 0.898 rg
+28.00 269.80 32.81 15.00 re
+f
+Q
+q
+0.086 0.196 0.310 rg
+60.81 269.80 65.62 15.00 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+126.44 269.80 12.30 15.00 re
+f
+Q
+q
+0.851 0.467 0.024 rg
+138.74 269.80 68.57 15.00 re
+f
+Q
+BT /F2 6.10 Tf 1.000 1.000 1.000 rg 1 0 0 1 32.00 274.60 Tm (Used: 22,384 B \(68.3%\)) Tj ET
+BT /F2 5.90 Tf 0.086 0.196 0.310 rg 1 0 0 1 246.29 274.60 Tm (Free: 10,384 B) Tj ET
+q
+0.310 0.275 0.898 rg
+28.00 259.80 6.00 6.00 re
+f
+Q
+BT /F1 5.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 36.00 260.40 Tm (DMA) Tj ET
+q
+0.086 0.196 0.310 rg
+56.43 259.80 6.00 6.00 re
+f
+Q
+BT /F1 5.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 64.43 260.40 Tm (L1->L2) Tj ET
+q
+0.051 0.580 0.533 rg
+90.24 259.80 6.00 6.00 re
+f
+Q
+BT /F1 5.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 98.24 260.40 Tm (L2->L3) Tj ET
+q
+0.851 0.467 0.024 rg
+125.62 259.80 6.00 6.00 re
+f
+Q
+BT /F1 5.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 133.62 260.40 Tm (State+RTOS) Tj ET
+BT /F1 5.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 255.44 260.40 Tm (Cap: 32,768 B) Tj ET
+q
+0.051 0.580 0.533 rg
+28.00 226.30 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 35.50 229.40 Tm (3. Stretch Features & Reliability) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+28.00 224.30 m 290.50 224.30 l S
+Q
+q
+0.886 0.961 0.953 rg
+0.051 0.580 0.533 RG 0.60 w
+28.00 86.30 262.50 128.00 re
+B
+Q
+BT /F2 6.30 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 203.30 Tm (\225 Power-On BIST \(selftest.c / --bist\):) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 195.50 Tm (Checks Q16.16 sat, isqrt_u64, Poisson LUT, L1/L2 golden vectors; latches) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 188.00 Tm (HP_FLG_BIST_FAIL on fault \(mask=0x3ff\).) Tj ET
+BT /F2 6.30 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 177.90 Tm (\225 Bead Calibration \(--cal-bead\):) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 170.10 Tm (50 fL beads undo 1.15x gain shift \(13.26 -> 0.09 fL MCV err\); sets HP_FLG_CALIBRATED.) Tj ET
+BT /F2 6.30 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 160.00 Tm (\225 Tamper-Evident Telemetry:) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 152.20 Tm (Chunked 32-bin HP_MSG_HISTOGRAM \(4 RBC + 2 PLT\) + rolling FNV-1a chain in) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 144.70 Tm (HP_MSG_LOG_DIGEST \(0x04\).) Tj ET
+BT /F2 6.30 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 134.60 Tm (\225 Cortex-M4 Low-Level Polish:) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 126.80 Tm (IRQ/STIR + vTaskNotifyFromISR wakeup, WFI idle hook, pure 32-bit UDIV in L2, Q16.16 L1) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 119.30 Tm (baseline/MAD.) Tj ET
+BT /F2 6.30 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 109.20 Tm (\225 Fault Resilience:) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 101.40 Tm (Auto-dilution @ 12% loss; windowed clog rate drop; ch2_fault keeps weff_ema active &) Tj ET
+BT /F1 5.95 Tf 0.059 0.090 0.165 rg 1 0 0 1 39.50 93.90 Tm (abstains in overlap zone.) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.50 w
+28.00 40.30 262.50 38.00 re
+B
+Q
+BT /F2 6.10 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 67.30 Tm (Shared 5,120-Sample 3-Way Parity Vector \(20 KB Flash, 0 B extra SRAM\):) Tj ET
+BT /F3 5.50 Tf 0.059 0.090 0.165 rg 1 0 0 1 34.00 56.30 Tm (ev=13  RBC=5  PLT=4  COINC=1  OFF_AX=2  UNK=1) Tj ET
+BT /F3 5.40 Tf 0.051 0.580 0.533 rg 1 0 0 1 34.00 46.30 Tm (MCV=73.00 fL  RDW=34.07%  MPV=14.12 fL  \(Host C == C++ == QEMU M4\)) Tj ET
+q
+0.051 0.580 0.533 rg
+304.50 726.50 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 312.00 729.60 Tm (4. Baseline vs. Hybrid Q16.16 Accuracy) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+304.50 724.50 m 567.00 724.50 l S
+Q
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.50 w
+322.50 627.50 107.25 63.00 re
+B
+Q
+BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 345.05 701.00 Tm (Overall Sel. Acc. \(%\)) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+322.50 627.50 m 429.75 627.50 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 317.03 625.50 Tm (0) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+322.50 643.25 m 429.75 643.25 l S
+Q
+q
+0.824 0.859 0.898 RG 0.40 w
+322.50 659.00 m 429.75 659.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 314.06 657.00 Tm (50) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+322.50 674.75 m 429.75 674.75 l S
+Q
+q
+0.824 0.859 0.898 RG 0.40 w
+322.50 690.50 m 429.75 690.50 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 312.58 688.50 Tm (100) Tj ET
+q
+0.580 0.639 0.722 rg
+325.72 627.50 9.38 60.88 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+336.71 627.50 9.38 62.53 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 327.84 690.18 Tm (97) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 338.69 691.83 Tm (99) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 329.26 619.30 Tm (Norm) Tj ET
+q
+0.580 0.639 0.722 rg
+352.53 627.50 9.38 49.96 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+363.52 627.50 9.38 62.78 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 354.65 679.26 Tm (79) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 364.83 692.08 Tm (100) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 358.48 619.30 Tm (Ovl) Tj ET
+q
+0.580 0.639 0.722 rg
+379.35 627.50 9.38 46.42 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+390.33 627.50 9.38 63.00 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 381.46 675.72 Tm (74) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 391.64 692.30 Tm (100) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 381.51 619.30 Tm (OffAx) Tj ET
+q
+0.580 0.639 0.722 rg
+406.16 627.50 9.38 52.23 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+417.14 627.50 9.38 62.54 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 408.28 681.53 Tm (83) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 419.13 691.84 Tm (99) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 409.67 619.30 Tm (Shift) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.50 w
+447.75 627.50 107.25 63.00 re
+B
+Q
+BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 475.50 701.00 Tm (Overlap Zone \(%\)) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+447.75 627.50 m 555.00 627.50 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 442.28 625.50 Tm (0) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+447.75 643.25 m 555.00 643.25 l S
+Q
+q
+0.824 0.859 0.898 RG 0.40 w
+447.75 659.00 m 555.00 659.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 439.31 657.00 Tm (50) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+447.75 674.75 m 555.00 674.75 l S
+Q
+q
+0.824 0.859 0.898 RG 0.40 w
+447.75 690.50 m 555.00 690.50 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 437.83 688.50 Tm (100) Tj ET
+q
+0.580 0.639 0.722 rg
+450.97 627.50 9.38 15.75 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+461.96 627.50 9.38 63.00 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 453.09 645.05 Tm (25) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 463.27 692.30 Tm (100) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 454.51 619.30 Tm (Norm) Tj ET
+q
+0.580 0.639 0.722 rg
+477.78 627.50 9.38 29.57 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+488.77 627.50 9.38 62.36 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 479.90 658.87 Tm (47) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 490.76 691.66 Tm (99) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 483.73 619.30 Tm (Ovl) Tj ET
+q
+0.580 0.639 0.722 rg
+504.60 627.50 9.38 12.60 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+515.58 627.50 9.38 63.00 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 506.71 641.90 Tm (20) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 516.89 692.30 Tm (100) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 506.76 619.30 Tm (OffAx) Tj ET
+q
+0.580 0.639 0.722 rg
+531.41 627.50 9.38 27.00 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+542.39 627.50 9.38 61.20 re
+f
+Q
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 533.53 656.30 Tm (43) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 544.38 690.50 Tm (97) Tj ET
+BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 534.92 619.30 Tm (Shift) Tj ET
+q
+0.580 0.639 0.722 rg
+332.50 611.70 6.50 5.50 re
+f
+Q
+BT /F1 5.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 341.50 612.10 Tm (Baseline \(Ch1 only\)) Tj ET
+q
+0.051 0.580 0.533 rg
+430.50 611.70 6.50 5.50 re
+f
+Q
+BT /F1 5.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 439.50 612.10 Tm (Hybrid Q16.16 \(Ch1+Ch2+Shape\)) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 601.50 Tm (Volume-only thresholding collapses in the 16-36 fL overlap zone \(20-47%\) and mislabels) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 592.90 Tm (M-shape off-axis cells. Combining Ch2/Ch1 scatter, W_eff, and form factor hits) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 584.30 Tm (99.2-100% selective accuracy across normal, overlap_heavy, off_axis_heavy, and) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 575.70 Tm (domain_shift while abstaining on ambiguous_overlap \(285/290 UNKNOWN, 53.2% mean) Tj ET
+BT /F1 6.60 Tf 0.059 0.090 0.165 rg 1 0 0 1 304.50 567.10 Tm (conf\).) Tj ET
+q
+0.051 0.580 0.533 rg
+304.50 537.00 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 312.00 540.10 Tm (5. CPU Load @ 80 vs. 160 MHz \(CycleModel\)) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+304.50 535.00 m 567.00 535.00 l S
+Q
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.50 w
+374.50 454.00 164.50 58.00 re
+B
+Q
+q
+0.824 0.859 0.898 RG 0.40 w
+374.50 454.00 m 374.50 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 370.95 445.80 Tm (0%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+401.92 454.00 m 401.92 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 396.88 445.80 Tm (20%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+429.33 454.00 m 429.33 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 424.30 445.80 Tm (40%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+456.75 454.00 m 456.75 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 451.71 445.80 Tm (60%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+484.17 454.00 m 484.17 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 479.13 445.80 Tm (80%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+511.58 454.00 m 511.58 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 505.81 445.80 Tm (100%) Tj ET
+q
+0.824 0.859 0.898 RG 0.40 w
+539.00 454.00 m 539.00 512.00 l S
+Q
+BT /F1 5.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 533.22 445.80 Tm (120%) Tj ET
+BT /F2 5.90 Tf 0.059 0.090 0.165 rg 1 0 0 1 306.50 503.88 Tm (Normal) Tj ET
+BT /F1 5.00 Tf 0.392 0.455 0.545 rg 1 0 0 1 306.50 498.08 Tm (5400 ev/s) Tj ET
+BT /F1 5.10 Tf 0.086 0.196 0.310 rg 1 0 0 1 361.81 504.41 Tm (80M) Tj ET
+BT /F1 5.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 360.38 496.68 Tm (160M) Tj ET
+q
+0.086 0.196 0.310 rg
+374.50 502.91 113.01 6.57 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+487.51 502.91 2.33 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 492.84 504.41 Tm (84.1%) Tj ET
+q
+0.230 0.360 0.510 rg
+374.50 495.18 56.51 6.57 re
+f
+Q
+q
+0.080 0.720 0.650 rg
+431.01 495.18 1.17 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 435.17 496.68 Tm (42.1%) Tj ET
+q
+0.824 0.859 0.898 RG 0.35 w
+374.50 492.67 m 539.00 492.67 l S
+Q
+BT /F2 5.90 Tf 0.059 0.090 0.165 rg 1 0 0 1 306.50 484.55 Tm (High Count) Tj ET
+BT /F1 5.00 Tf 0.392 0.455 0.545 rg 1 0 0 1 306.50 478.75 Tm (8080 ev/s) Tj ET
+BT /F1 5.10 Tf 0.086 0.196 0.310 rg 1 0 0 1 361.81 485.08 Tm (80M) Tj ET
+BT /F1 5.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 360.38 477.35 Tm (160M) Tj ET
+q
+0.086 0.196 0.310 rg
+374.50 483.58 117.29 6.57 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+491.79 483.58 3.48 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 498.27 485.08 Tm (88.1%) Tj ET
+q
+0.230 0.360 0.510 rg
+374.50 475.85 58.64 6.57 re
+f
+Q
+q
+0.080 0.720 0.650 rg
+433.14 475.85 1.74 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 437.89 477.35 Tm (44.0%) Tj ET
+q
+0.824 0.859 0.898 RG 0.35 w
+374.50 473.33 m 539.00 473.33 l S
+Q
+BT /F2 5.90 Tf 0.059 0.090 0.165 rg 1 0 0 1 306.50 465.21 Tm (Burst 20k/s) Tj ET
+BT /F1 5.00 Tf 0.392 0.455 0.545 rg 1 0 0 1 306.50 459.41 Tm (18260 ev/s) Tj ET
+BT /F1 5.10 Tf 0.086 0.196 0.310 rg 1 0 0 1 361.81 465.75 Tm (80M) Tj ET
+BT /F1 5.10 Tf 0.392 0.455 0.545 rg 1 0 0 1 360.38 458.01 Tm (160M) Tj ET
+q
+0.086 0.196 0.310 rg
+374.50 464.25 137.34 6.57 re
+f
+Q
+q
+0.051 0.580 0.533 rg
+511.84 464.25 8.33 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.863 0.149 0.149 rg 1 0 0 1 523.18 465.75 Tm (106.3%) Tj ET
+q
+0.230 0.360 0.510 rg
+374.50 456.51 68.67 6.57 re
+f
+Q
+q
+0.080 0.720 0.650 rg
+443.17 456.51 4.17 6.57 re
+f
+Q
+BT /F2 5.10 Tf 0.082 0.502 0.239 rg 1 0 0 1 450.34 458.01 Tm (53.1%) Tj ET
+q
+0.863 0.149 0.149 RG 1.00 w
+[3 2] 0 d
+511.58 454.00 m 511.58 514.00 l S
+Q
+BT /F2 5.00 Tf 0.863 0.149 0.149 rg 1 0 0 1 499.53 515.80 Tm (100% limit) Tj ET
+q
+0.086 0.196 0.310 rg
+368.50 438.20 6.00 5.20 re
+f
+Q
+BT /F1 5.20 Tf 0.392 0.455 0.545 rg 1 0 0 1 376.50 438.60 Tm (L1 Capture) Tj ET
+q
+0.051 0.580 0.533 rg
+422.50 438.20 6.00 5.20 re
+f
+Q
+BT /F1 5.20 Tf 0.392 0.455 0.545 rg 1 0 0 1 430.50 438.60 Tm (L2 Classify) Tj ET
+q
+0.863 0.149 0.149 RG 0.90 w
+[2 1.5] 0 d
+478.50 440.80 m 488.50 440.80 l S
+Q
+BT /F1 5.20 Tf 0.863 0.149 0.149 rg 1 0 0 1 491.50 438.60 Tm (Real-time ceiling) Tj ET
+BT /F1 6.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 429.00 Tm (Note: QEMU mps2-an386 TCG does not advance DWT->CYCCNT \(reads 0\), so cycles use) Tj ET
+BT /F1 6.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 420.50 Tm (model/cycle_model.hpp. L2 consumes only 1.7-6.1% CPU @ 80 MHz; pure-software 5) Tj ET
+BT /F1 6.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 412.00 Tm (MSPS L1 peaks at 16.03 cyc/sample vs 16.0 budget @ 80 MHz \(32.0 @ 160 MHz\).) Tj ET
+BT /F1 6.50 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 403.50 Tm (Worst-case burst needs 160+ MHz M4/M7 or DMA/FPGA pre-trigger.) Tj ET
+q
+0.051 0.580 0.533 rg
+304.50 373.50 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 312.00 376.60 Tm (6. Fixed-Point Error Budget & Calibration) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+304.50 371.50 m 567.00 371.50 l S
+Q
+q
+0.086 0.196 0.310 rg
+304.50 348.70 262.50 12.80 re
+f
+Q
+BT /F2 6.30 Tf 1.000 1.000 1.000 rg 1 0 0 1 309.50 351.70 Tm (Condition) Tj ET
+BT /F2 6.30 Tf 1.000 1.000 1.000 rg 1 0 0 1 387.94 351.70 Tm (dMCV \(fL\)) Tj ET
+BT /F2 6.30 Tf 1.000 1.000 1.000 rg 1 0 0 1 459.72 351.70 Tm (dRDW \(%\)) Tj ET
+BT /F2 6.30 Tf 1.000 1.000 1.000 rg 1 0 0 1 531.44 351.70 Tm (dMPV \(fL\)) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+304.50 335.90 262.50 12.80 re
+B
+Q
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 309.50 339.00 Tm (normal) Tj ET
+BT /F3 5.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 391.14 339.00 Tm (0.000000) Tj ET
+BT /F3 5.70 Tf 0.851 0.467 0.024 rg 1 0 0 1 461.14 339.00 Tm (0.045273) Tj ET
+BT /F3 5.70 Tf 0.051 0.580 0.533 rg 1 0 0 1 534.64 339.00 Tm (0.000002) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+304.50 323.10 262.50 12.80 re
+B
+Q
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 309.50 326.20 Tm (microcytic) Tj ET
+BT /F3 5.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 391.14 326.20 Tm (0.000013) Tj ET
+BT /F3 5.70 Tf 0.851 0.467 0.024 rg 1 0 0 1 461.14 326.20 Tm (0.067058) Tj ET
+BT /F3 5.70 Tf 0.051 0.580 0.533 rg 1 0 0 1 534.64 326.20 Tm (0.000006) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+304.50 310.30 262.50 12.80 re
+B
+Q
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 309.50 313.40 Tm (macrocytic) Tj ET
+BT /F3 5.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 391.14 313.40 Tm (0.000003) Tj ET
+BT /F3 5.70 Tf 0.851 0.467 0.024 rg 1 0 0 1 461.14 313.40 Tm (0.018326) Tj ET
+BT /F3 5.70 Tf 0.051 0.580 0.533 rg 1 0 0 1 534.64 313.40 Tm (0.000003) Tj ET
+q
+1.000 1.000 1.000 rg
+0.824 0.859 0.898 RG 0.40 w
+304.50 297.50 262.50 12.80 re
+B
+Q
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 309.50 300.60 Tm (high_anisocytosis) Tj ET
+BT /F3 5.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 391.14 300.60 Tm (0.000005) Tj ET
+BT /F3 5.70 Tf 0.851 0.467 0.024 rg 1 0 0 1 461.14 300.60 Tm (0.036947) Tj ET
+BT /F3 5.70 Tf 0.051 0.580 0.533 rg 1 0 0 1 534.64 300.60 Tm (0.000000) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.40 w
+304.50 284.70 262.50 12.80 re
+B
+Q
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 309.50 287.80 Tm (overlap_heavy) Tj ET
+BT /F3 5.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 391.14 287.80 Tm (0.000010) Tj ET
+BT /F3 5.70 Tf 0.851 0.467 0.024 rg 1 0 0 1 461.14 287.80 Tm (0.083096) Tj ET
+BT /F3 5.70 Tf 0.051 0.580 0.533 rg 1 0 0 1 534.64 287.80 Tm (0.000000) Tj ET
+q
+0.969 0.980 0.992 rg
+0.824 0.859 0.898 RG 0.50 w
+304.50 242.70 262.50 35.00 re
+B
+Q
+BT /F2 5.90 Tf 0.086 0.196 0.310 rg 1 0 0 1 310.50 267.20 Tm (Offline Trainer \(2,000 val\):  FP32 99.25% == Q16.16 99.25%  \(loss 0.00\)) Tj ET
+BT /F3 5.35 Tf 0.051 0.580 0.533 rg 1 0 0 1 310.50 257.20 Tm (Held-out ECE \(16 bins\): 0.0130  |  Poisson Lambert-W0 LUT err: 0.000265) Tj ET
+BT /F1 5.55 Tf 0.392 0.455 0.545 rg 1 0 0 1 310.50 247.70 Tm (MAF tiny_plt_noisy \(s=12\): 1t=31.2% | 2t=68.8% | 4t=93.0% | 8t=100% \(<=1 FP\).) Tj ET
+BT /F2 6.20 Tf 0.086 0.196 0.310 rg 1 0 0 1 304.50 234.70 Tm (Coincidence Correction Summary \(tau = 10 us\):) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 224.20 Tm (normal: 187->197 vs 188 \(-0.5%->+4.8%\)) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 216.40 Tm (very_high_conc: 414->483 vs 620 \(-33.2%->-22.1%\)) Tj ET
+BT /F3 5.15 Tf 0.059 0.090 0.165 rg 1 0 0 1 308.50 208.60 Tm (burst_20k: 787->978 vs 1594 \(-50.6%->-38.6%\)) Tj ET
+q
+0.051 0.580 0.533 rg
+304.50 183.30 3.20 13.50 re
+f
+Q
+BT /F2 9.60 Tf 0.086 0.196 0.310 rg 1 0 0 1 312.00 186.40 Tm (7. Trade-offs, Bugs Caught & Roadmap) Tj ET
+q
+0.824 0.859 0.898 RG 0.70 w
+304.50 181.30 m 567.00 181.30 l S
+Q
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 171.30 Tm (\225 W_eff Invariance:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 162.90 Tm (W_eff = \(AUC/peak\)*0.2 us cancels gain & threshold shifts, stabilizing coincidence & clog) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 155.00 Tm (detection under domain shift.) Tj ET
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 143.90 Tm (\225 Real Bugs Caught:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 135.50 Tm (\(1\) Seqlock double-buffer off-by-one; \(2\) M-shape double-negative exp\(+4.5\) in) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 127.60 Tm (pulse_gen.py; \(3\) .ARM.exidx overlapping .data LMA; \(4\) QEMU SYS_EXIT_EXTENDED) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 119.70 Tm (\(0x20\).) Tj ET
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 108.60 Tm (\225 80 MHz Bottleneck:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 100.20 Tm (Classification fits with 3.7x margin \(327/1200 cyc\); software 5 MSPS capture saturates) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 92.30 Tm (80 MHz on burst_20k \(106.3%\). Move to 160+ MHz M4/M7 or hardware comparator/DMA) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 84.40 Tm (trigger on silicon.) Tj ET
+BT /F2 6.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 73.30 Tm (\225 Hardware Roadmap:) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 64.90 Tm (Validate against benchtop analog front-end & fluidic polystyrene beads; add DMA-driven) Tj ET
+BT /F1 6.20 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 57.00 Tm (hardware UART FIFO, watchdog recovery, and multi-seed calibration drift logs.) Tj ET
+q
+0.824 0.859 0.898 RG 0.50 w
+28.00 26.00 m 567.00 26.00 l S
+Q
+BT /F1 5.80 Tf 0.392 0.455 0.545 rg 1 0 0 1 28.00 16.50 Tm (HemoPulse | INNOVOLT PS 01 | Reproduce: make test && make parity-qemu && make demo) Tj ET
+BT /F1 5.80 Tf 0.392 0.455 0.545 rg 1 0 0 1 440.97 16.50 Tm (Data: build/testbench_report.json  |  Page 1 of 1) Tj ET
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000267 00000 n 
+0000000364 00000 n 
+0000000466 00000 n 
+0000000561 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+29076
+%%EOF

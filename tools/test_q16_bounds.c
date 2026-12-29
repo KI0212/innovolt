@@ -1,13 +1,19 @@
-/* Unit tests for Q16.16 saturation, isqrt_u64, Poisson Lambert-W0 LUT, and UNKNOWN abstention. */
+/* Unit tests for Q16.16 saturation, pure-32-bit q16_ratio_u32, isqrt_u64,
+ * Poisson Lambert-W0 LUT, UNKNOWN abstention, FNV-1a chain, Layer 3 partial-write
+ * histogram + digest framing, bead gain calibration, and 10-point BIST. */
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
+#include "layer1_capture.h"
 #include "layer2_classify.h"
+#include "layer3_telemetry.h"
 #include "model_params.h"
 #include "protocol.h"
 #include "q16.h"
+#include "selftest.h"
 
 static double lambert_w0_neg_ref(double x) {
     double u = (x < 0.35) ? x / (1.0 - x) : 0.75;
@@ -25,8 +31,50 @@ static double lambert_w0_neg_ref(double x) {
     return u;
 }
 
+static uint32_t xorshift32(uint32_t *state) {
+    uint32_t x = *state;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    *state = x;
+    return x;
+}
+
+typedef struct {
+    uint8_t  buf[4096];
+    uint32_t len;
+    uint32_t calls;
+    uint32_t max_chunk;
+} PartialSink;
+
+static uint32_t partial_write_cb(const uint8_t *data, uint32_t len, void *ctx) {
+    PartialSink *s = (PartialSink *)ctx;
+    uint32_t take = (len > s->max_chunk) ? s->max_chunk : len;
+    if (s->len + take > (uint32_t)sizeof(s->buf)) {
+        take = (uint32_t)sizeof(s->buf) - s->len;
+    }
+    for (uint32_t i = 0u; i < take; ++i) {
+        s->buf[s->len + i] = data[i];
+    }
+    s->len += take;
+    s->calls++;
+    return take;
+}
+
+static uint16_t read_u16_le(const uint8_t *p) {
+    return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+static uint32_t read_u32_le(const uint8_t *p) {
+    return (uint32_t)p[0] |
+           ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) |
+           ((uint32_t)p[3] << 24);
+}
+
 int main(void) {
     int failures = 0;
+
     /* 1. Saturation boundaries */
     if (q16_add_sat(Q16_MAX, 100) != Q16_MAX) { printf("FAIL: add_sat pos\n"); failures++; }
     if (q16_sub_sat(Q16_MIN, 100) != Q16_MIN) { printf("FAIL: sub_sat neg\n"); failures++; }
@@ -35,13 +83,15 @@ int main(void) {
     if (q16_div_sat(q16_from_int(-10), 0) != Q16_MIN) { printf("FAIL: div_sat by zero neg\n"); failures++; }
 
     /* 2. Exact integer sqrt */
-    uint64_t sq_tests[4] = {0ull, 1ull, 144ull, 1000000000000ull};
-    uint32_t sq_exp[4]   = {0u,   1u,   12u,    1000000u};
-    for (int i = 0; i < 4; ++i) {
-        uint32_t got = hp_isqrt_u64(sq_tests[i]);
-        if (got != sq_exp[i]) {
-            printf("FAIL: isqrt(%llu)=%u exp=%u\n", (unsigned long long)sq_tests[i], got, sq_exp[i]);
-            failures++;
+    {
+        uint64_t sq_tests[4] = {0ull, 1ull, 144ull, 1000000000000ull};
+        uint32_t sq_exp[4]   = {0u,   1u,   12u,    1000000u};
+        for (int i = 0; i < 4; ++i) {
+            uint32_t got = hp_isqrt_u64(sq_tests[i]);
+            if (got != sq_exp[i]) {
+                printf("FAIL: isqrt(%llu)=%u exp=%u\n", (unsigned long long)sq_tests[i], got, sq_exp[i]);
+                failures++;
+            }
         }
     }
 
@@ -123,6 +173,233 @@ int main(void) {
         } else {
             printf("UNKNOWN abstention PASS (cls=%u conf_q8=%u ~%.1f%% fmask=0x%x)\n",
                    fe.class_id, fe.confidence_q8, (double)fe.confidence_q8 / 2.55, fe.feature_mask);
+        }
+    }
+
+    /* 6. Exhaustive edge + random-seeded tests for pure-32-bit q16_ratio_u32 */
+    {
+        typedef struct { uint32_t num; uint32_t den; } RatioCase;
+        const RatioCase edges[] = {
+            {0u, 0u}, {1u, 0u}, {0xFFFFFFFFu, 0u},
+            {0u, 1u}, {0u, 0xFFFFFFFFu},
+            {1u, 65535u}, {1u, 65536u}, {1u, 1000000u}, {1u, 0xFFFFFFFFu},
+            {100u, 3u}, {65535u, 1u}, {65535u, 2u}, {10400u, 260u},
+            {65536u, 1u}, {65536u, 2u}, {65536u, 3u}, {100000u, 3u},
+            {1228500u, 4095u}, {2000000u, 3000u},
+            {0x7FFF0000u, 1u}, {0xFFFF0000u, 2u}, {0xFFFFFFFFu, 1u},
+            {0x10000000u, 0x02000000u}, {0x7FFFFFFFu, 0x01000001u},
+            {0x010000FEu, 0x010000FFu}, {0xFFFFFFFFu, 0xFFFFFFFFu},
+            {0x80000000u, 0x01000003u}, {0xFFFFFFFEu, 0x01000001u},
+            {32767u * 1000u + 999u, 1000u}, {32768u * 1000u, 1000u},
+            {0xFFFFFF00u, 0x02000000u}, {0x00FFFFFFu, 0x01000000u},
+        };
+        int max_lsb_err = 0;
+        int ratio_fail = 0;
+        for (size_t i = 0; i < sizeof(edges) / sizeof(edges[0]); ++i) {
+            uint32_t num = edges[i].num;
+            uint32_t den = edges[i].den;
+            q16_16_t got = q16_ratio_u32(num, den);
+            if (den == 0u) {
+                if (got != Q16_MAX) {
+                    printf("FAIL: q16_ratio_u32(%u,0)=%d exp Q16_MAX\n", num, got);
+                    ratio_fail++;
+                }
+                continue;
+            }
+            double ref_d = ((double)num / (double)den) * 65536.0;
+            int32_t exp = (ref_d >= (double)Q16_MAX) ? Q16_MAX : (int32_t)floor(ref_d);
+            int64_t diff = llabs((int64_t)got - (int64_t)exp);
+            if (diff > max_lsb_err) max_lsb_err = (int)diff;
+            if (diff > 1) {
+                printf("FAIL: q16_ratio_u32(%u,%u)=%d exp=%d (diff=%lld)\n",
+                       num, den, got, exp, (long long)diff);
+                ratio_fail++;
+            }
+        }
+
+        uint32_t rng = 0xC0FFEE42u;
+        for (int i = 0; i < 100000; ++i) {
+            uint32_t a = xorshift32(&rng);
+            uint32_t b = xorshift32(&rng);
+            uint32_t mode = (uint32_t)i & 3u;
+            uint32_t num, den;
+            if (mode == 0u) {
+                num = a & 0xFFFFu;
+                den = (b & 0xFFFFu) | 1u;
+            } else if (mode == 1u) {
+                num = a & 0x0FFFFFFFu;
+                den = (b & 0x00FFFFFFu) | 1u;
+            } else if (mode == 2u) {
+                den = (b | 0x01000000u);
+                num = a;
+            } else {
+                den = (b % 500000u) + 1u;
+                num = (a % (den * 100u + 1u));
+            }
+            q16_16_t got = q16_ratio_u32(num, den);
+            double ref_d = ((double)num / (double)den) * 65536.0;
+            int32_t exp = (ref_d >= (double)Q16_MAX) ? Q16_MAX : (int32_t)floor(ref_d);
+            int64_t diff = llabs((int64_t)got - (int64_t)exp);
+            if (diff > max_lsb_err) max_lsb_err = (int)diff;
+            if (diff > 1) {
+                if (ratio_fail < 8) {
+                    printf("FAIL: rand q16_ratio_u32(%u,%u)=%d exp=%d (diff=%lld)\n",
+                           num, den, got, exp, (long long)diff);
+                }
+                ratio_fail++;
+            }
+        }
+        printf("q16_ratio_u32 (edges + 100k rand): max_err=%d LSB (%s)\n",
+               max_lsb_err, ratio_fail == 0 ? "PASS" : "FAIL");
+        if (ratio_fail > 0) failures += ratio_fail;
+    }
+
+    /* 7. hp_fnv1a_update known-answer vectors + incremental equivalence */
+    {
+        uint32_t h_empty = hp_fnv1a_update(HP_FNV1A_INIT, (const uint8_t *)"", 0u);
+        uint32_t h_a = hp_fnv1a_update(HP_FNV1A_INIT, (const uint8_t *)"a", 1u);
+        uint32_t h_foo = hp_fnv1a_update(HP_FNV1A_INIT, (const uint8_t *)"foobar", 6u);
+        uint32_t h_inc = hp_fnv1a_update(HP_FNV1A_INIT, (const uint8_t *)"foo", 3u);
+        h_inc = hp_fnv1a_update(h_inc, (const uint8_t *)"bar", 3u);
+        if (h_empty != 0x811c9dc5u || h_a != 0xe40c292cu || h_foo != 0xbf9cf968u || h_inc != h_foo) {
+            printf("FAIL: FNV-1a vectors empty=0x%x a=0x%x foobar=0x%x inc=0x%x\n",
+                   h_empty, h_a, h_foo, h_inc);
+            failures++;
+        } else {
+            printf("hp_fnv1a_update PASS (0x%08x)\n", h_foo);
+        }
+    }
+
+    /* 8. Layer 3 partial-write (7-byte callback) histograms + LOG_DIGEST verification */
+    {
+        Layer2State l2;
+        Layer3State l3;
+        PartialSink sink;
+        layer2_init(&l2, 0u);
+        layer3_init(&l3);
+        for (uint32_t i = 0u; i < HP_RBC_HIST_BINS; ++i) l2.rbc_hist[i] = i * 3u + 1u;
+        for (uint32_t i = 0u; i < HP_PLT_HIST_BINS; ++i) l2.plt_hist[i] = i * 2u + 5u;
+
+        memset(&sink, 0, sizeof(sink));
+        sink.max_chunk = 7u;
+
+        int h_ok = layer3_publish_histograms(&l3, &l2, partial_write_cb, &sink);
+        int d_ok = layer3_publish_log_digest(&l3, partial_write_cb, &sink);
+        uint32_t exp_bytes = 6u * (8u + (uint32_t)sizeof(HistogramChunk) + 2u) +
+                             (8u + (uint32_t)sizeof(LogDigestPayload) + 2u);
+
+        uint32_t pos = 0u, frames = 0u, rolling = HP_FNV1A_INIT;
+        uint32_t rbc_got[HP_RBC_HIST_BINS], plt_got[HP_PLT_HIST_BINS];
+        uint16_t prev_seq = 0u, last_seq_before = 0u;
+        uint32_t frames_before = 0u;
+        int digest_seen = 0, digest_ok = 0, frame_bad = 0;
+        memset(rbc_got, 0, sizeof(rbc_got));
+        memset(plt_got, 0, sizeof(plt_got));
+
+        while (pos + 10u <= sink.len) {
+            if (sink.buf[pos] != HP_FRAME_SYNC0 || sink.buf[pos + 1u] != HP_FRAME_SYNC1) {
+                frame_bad++;
+                break;
+            }
+            uint8_t mtype = sink.buf[pos + 3u];
+            uint16_t seq = read_u16_le(&sink.buf[pos + 4u]);
+            uint16_t plen = read_u16_le(&sink.buf[pos + 6u]);
+            uint32_t end = pos + 8u + (uint32_t)plen + 2u;
+            if (end > sink.len) { frame_bad++; break; }
+            uint16_t got_crc = read_u16_le(&sink.buf[pos + 8u + plen]);
+            uint16_t exp_crc = hp_crc16_ccitt(&sink.buf[pos + 2u], 6u + (uint32_t)plen);
+            if (got_crc != exp_crc) frame_bad++;
+            if (frames > 0u && seq != (uint16_t)(prev_seq + 1u)) frame_bad++;
+
+            if (mtype == HP_MSG_HISTOGRAM && plen == sizeof(HistogramChunk)) {
+                const uint8_t *pl = &sink.buf[pos + 8u];
+                uint8_t kind = pl[0], off = pl[1], cnt = pl[2];
+                for (uint32_t k = 0u; k < (uint32_t)cnt; ++k) {
+                    uint32_t val = read_u32_le(&pl[4u + 4u * k]);
+                    if (kind == HP_HIST_KIND_RBC && (off + k) < HP_RBC_HIST_BINS) rbc_got[off + k] = val;
+                    else if (kind == HP_HIST_KIND_PLT && (off + k) < HP_PLT_HIST_BINS) plt_got[off + k] = val;
+                    else frame_bad++;
+                }
+            } else if (mtype == HP_MSG_LOG_DIGEST && plen == sizeof(LogDigestPayload)) {
+                const uint8_t *pl = &sink.buf[pos + 8u];
+                uint32_t fc = read_u32_le(&pl[0]);
+                uint32_t rh = read_u32_le(&pl[4]);
+                uint16_t ls = read_u16_le(&pl[8]);
+                digest_seen = 1;
+                digest_ok = (fc == frames_before && rh == rolling && ls == last_seq_before);
+            } else {
+                frame_bad++;
+            }
+            if (mtype != HP_MSG_LOG_DIGEST) {
+                rolling = hp_fnv1a_update(rolling, &sink.buf[pos], end - pos);
+                frames_before++;
+                last_seq_before = seq;
+            }
+            prev_seq = seq;
+            frames++;
+            pos = end;
+        }
+        int hist_match = (memcmp(rbc_got, l2.rbc_hist, sizeof(rbc_got)) == 0) &&
+                         (memcmp(plt_got, l2.plt_hist, sizeof(plt_got)) == 0);
+        if (!h_ok || !d_ok || sink.len != exp_bytes || pos != sink.len ||
+            frames != 7u || frame_bad != 0 || !hist_match || !digest_seen || !digest_ok) {
+            printf("FAIL: Layer3 7B partial write (h=%d d=%d len=%u/%u frames=%u bad=%d hist=%d dig=%d/%d)\n",
+                   h_ok, d_ok, sink.len, exp_bytes, frames, frame_bad, hist_match, digest_seen, digest_ok);
+            failures++;
+        } else {
+            printf("Layer3 7B partial-write hist+digest PASS (%u B over %u calls)\n", sink.len, sink.calls);
+        }
+    }
+
+    /* 9. layer2_calibrate_from_bead unit test */
+    {
+        Layer2State l2;
+        PulseEvent bead;
+        StatsSnapshot snap;
+        layer2_init(&l2, 0u);
+        memset(&bead, 0, sizeof(bead));
+        bead.width_samples = 60u;
+        bead.peak_ch1 = 575u; /* 50.0 fL @ 11.5 cnt/fL */
+        bead.auc_ch1 = 17250u;
+        bead.auc_ch2 = 15525u;
+        bead.flags = (1u << HP_EVF_SUBPEAK_SHIFT);
+
+        /* Reject bad inputs */
+        if (layer2_calibrate_from_bead(&l2, NULL, q16_from_int(50)) != 0 ||
+            layer2_calibrate_from_bead(&l2, &bead, 0) != 0) {
+            printf("FAIL: calibrate accepted invalid input\n");
+            failures++;
+        }
+        /* Accept clean 50 fL bead */
+        int ok = layer2_calibrate_from_bead(&l2, &bead, q16_from_int(50));
+        layer2_finalize_snapshot(&l2, 0u, 1000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        q16_16_t exp_gain = (q16_16_t)llround((50.0 / 575.0) * 65536.0);
+        if (!ok || abs(snap.inv_gain_fl_per_cnt_q16 - exp_gain) > 1 ||
+            (snap.active_flags & HP_FLG_CALIBRATED) == 0u) {
+            printf("FAIL: bead cal ok=%d gain=%d exp=%d flags=0x%x\n",
+                   ok, snap.inv_gain_fl_per_cnt_q16, exp_gain, snap.active_flags);
+            failures++;
+        } else {
+            printf("layer2_calibrate_from_bead PASS (gain_q16=%d exp=%d)\n",
+                   snap.inv_gain_fl_per_cnt_q16, exp_gain);
+        }
+    }
+
+    /* 10. 10-point Built-In Self-Test (BIST) */
+    {
+        static Layer1State l1;
+        static Layer2State l2;
+        static Layer3State l3;
+        static PulseEventRing ev_ring;
+        static FlaggedEventRing fl_ring;
+        uint32_t mask = 0u;
+        int ok = hp_run_bist(&l1, &l2, &l3, &ev_ring, &fl_ring, &mask);
+        if (!ok || mask != HP_BIST_ALL_PASS_MASK) {
+            printf("FAIL: hp_run_bist ok=%d mask=0x%x (exp 0x%x)\n", ok, mask, HP_BIST_ALL_PASS_MASK);
+            failures++;
+        } else {
+            printf("hp_run_bist PASS (mask=0x%x)\n", mask);
         }
     }
 

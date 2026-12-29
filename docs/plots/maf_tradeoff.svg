@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" font-family="Helvetica, Arial, sans-serif">
+  <title>MAF Filter Tap Trade-off</title>
+  <rect x="0" y="0" width="760" height="320" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="24.0" y="28.0" font-size="15" fill="#0f172a" font-weight="bold" text-anchor="start">Layer 1 Shift-Only MAF Tap Trade-off (1 / 2 / 4 / 8 Taps)</text>
+  <text x="24.0" y="46.0" font-size="10.5" fill="#64748b" font-weight="normal" text-anchor="start">High-noise sweep (sigma=12 counts): PLT recall vs. false positives &amp; extra noise detections</text>
+  <rect x="56.0" y="84.0" width="300.0" height="188.0" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.0" rx="3.0"/>
+  <text x="206.0" y="74.0" font-size="11.5" fill="#1e3a5f" font-weight="bold" text-anchor="middle">PLT Recall (%)</text>
+  <line x1="56.0" y1="272.0" x2="356.0" y2="272.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="275.5" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">0</text>
+  <line x1="56.0" y1="234.4" x2="356.0" y2="234.4" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="237.9" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">20</text>
+  <line x1="56.0" y1="196.8" x2="356.0" y2="196.8" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="200.3" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">40</text>
+  <line x1="56.0" y1="159.2" x2="356.0" y2="159.2" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="162.7" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">60</text>
+  <line x1="56.0" y1="121.6" x2="356.0" y2="121.6" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="125.1" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">80</text>
+  <line x1="56.0" y1="84.0" x2="356.0" y2="84.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="49.0" y="87.5" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">100</text>
+  <line x1="56.0" y1="272.0" x2="356.0" y2="272.0" stroke="#475569" stroke-width="1.2"/>
+  <line x1="56.0" y1="84.0" x2="56.0" y2="272.0" stroke="#475569" stroke-width="1.2"/>
+  <rect x="74.8" y="213.2" width="37.5" height="58.8" fill="#1e3a5f" rx="2.0"/>
+  <text x="93.5" y="208.2" font-size="9.5" fill="#1e3a5f" font-weight="bold" text-anchor="middle">31.2%</text>
+  <text x="93.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">1-tap</text>
+  <rect x="149.8" y="142.8" width="37.5" height="129.2" fill="#1e3a5f" rx="2.0"/>
+  <text x="168.5" y="137.8" font-size="9.5" fill="#1e3a5f" font-weight="bold" text-anchor="middle">68.8%</text>
+  <text x="168.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">2-tap</text>
+  <rect x="224.8" y="97.2" width="37.5" height="174.8" fill="#0d9488" rx="2.0"/>
+  <text x="243.5" y="92.2" font-size="9.5" fill="#0d9488" font-weight="bold" text-anchor="middle">93.0%</text>
+  <text x="243.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="middle">4-tap*</text>
+  <rect x="299.8" y="84.0" width="37.5" height="188.0" fill="#1e3a5f" rx="2.0"/>
+  <text x="318.5" y="79.0" font-size="9.5" fill="#1e3a5f" font-weight="bold" text-anchor="middle">100.0%</text>
+  <text x="318.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">8-tap</text>
+  <rect x="424.0" y="84.0" width="300.0" height="188.0" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.0" rx="3.0"/>
+  <text x="574.0" y="74.0" font-size="11.5" fill="#1e3a5f" font-weight="bold" text-anchor="middle">PLT False Positives &amp; Extra Detections</text>
+  <line x1="424.0" y1="272.0" x2="724.0" y2="272.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="275.5" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">0</text>
+  <line x1="424.0" y1="240.7" x2="724.0" y2="240.7" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="244.2" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">1</text>
+  <line x1="424.0" y1="209.3" x2="724.0" y2="209.3" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="212.8" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">2</text>
+  <line x1="424.0" y1="178.0" x2="724.0" y2="178.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="181.5" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">3</text>
+  <line x1="424.0" y1="146.7" x2="724.0" y2="146.7" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="150.2" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">4</text>
+  <line x1="424.0" y1="115.3" x2="724.0" y2="115.3" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="118.8" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">5</text>
+  <line x1="424.0" y1="84.0" x2="724.0" y2="84.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="417.0" y="87.5" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="end">6</text>
+  <line x1="424.0" y1="272.0" x2="724.0" y2="272.0" stroke="#475569" stroke-width="1.2"/>
+  <line x1="424.0" y1="84.0" x2="424.0" y2="272.0" stroke="#475569" stroke-width="1.2"/>
+  <rect x="437.5" y="272.0" width="22.0" height="0.0" fill="#dc2626" rx="2.0"/>
+  <rect x="463.5" y="272.0" width="22.0" height="0.0" fill="#d97706" rx="2.0"/>
+  <text x="448.5" y="268.0" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">0</text>
+  <text x="474.5" y="268.0" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">0</text>
+  <text x="461.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">1-tap</text>
+  <rect x="512.5" y="240.7" width="22.0" height="31.3" fill="#dc2626" rx="2.0"/>
+  <rect x="538.5" y="272.0" width="22.0" height="0.0" fill="#d97706" rx="2.0"/>
+  <text x="523.5" y="236.7" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">1</text>
+  <text x="549.5" y="268.0" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">0</text>
+  <text x="536.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">2-tap</text>
+  <rect x="587.5" y="240.7" width="22.0" height="31.3" fill="#dc2626" rx="2.0"/>
+  <rect x="613.5" y="272.0" width="22.0" height="0.0" fill="#d97706" rx="2.0"/>
+  <text x="598.5" y="236.7" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">1</text>
+  <text x="624.5" y="268.0" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">0</text>
+  <text x="611.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="middle">4-tap*</text>
+  <rect x="662.5" y="240.7" width="22.0" height="31.3" fill="#dc2626" rx="2.0"/>
+  <rect x="688.5" y="209.3" width="22.0" height="62.7" fill="#d97706" rx="2.0"/>
+  <text x="673.5" y="236.7" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">1</text>
+  <text x="699.5" y="205.3" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">2</text>
+  <text x="686.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">8-tap</text>
+  <rect x="436.0" y="94.0" width="10.0" height="10.0" fill="#dc2626" rx="2.0"/>
+  <text x="450.0" y="103.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="start">PLT False Pos.</text>
+  <rect x="546.0" y="94.0" width="10.0" height="10.0" fill="#d97706" rx="2.0"/>
+  <text x="560.0" y="103.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="start">Extra Noise Det.</text>
+  <text x="24.0" y="306.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">*Default 4-tap shift-only MAF (zero multiplies): cuts Gaussian noise by 2x while preserving PLT edge sharpness.</text>
+</svg>

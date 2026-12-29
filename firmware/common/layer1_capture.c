@@ -68,9 +68,9 @@ void layer1_init(Layer1State *st, const Layer1Config *cfg) {
     st->maf_idx = 0u;
     st->maf_filled = 0u;
 
-    st->bl1_q4 = (int32_t)HP_NOMINAL_BASELINE_CNT << 4;
-    st->bl2_q4 = (int32_t)HP_NOMINAL_BASELINE_CNT << 4;
-    st->mad1_q4 = 32; /* ~2.0 counts initial MAD */
+    st->bl1_q16 = (int32_t)HP_NOMINAL_BASELINE_CNT << 16;
+    st->bl2_q16 = (int32_t)HP_NOMINAL_BASELINE_CNT << 16;
+    st->mad1_q16 = 2 << 16; /* 2.0 counts initial MAD */
     st->idle_samples = 0u;
     st->total_samples = 0u;
 
@@ -100,7 +100,7 @@ void layer1_init(Layer1State *st, const Layer1Config *cfg) {
 
     st->ch1_sat_samples = 0u;
     st->ch2_sat_samples = 0u;
-    st->sticky_health_flags = 0u;
+    __atomic_store_n(&st->sticky_health_flags, 0u, __ATOMIC_RELAXED);
     st->l1_drop_cnt = 0u;
     st->l1_overrun_cnt = 0u;
     st->pulses_emitted = 0u;
@@ -162,12 +162,12 @@ void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
 
         /* On very first sample, seed baseline directly to avoid startup transient. */
         if (st->total_samples == 0u) {
-            st->bl1_q4 = (int32_t)r1 << 4;
-            st->bl2_q4 = (int32_t)r2 << 4;
+            st->bl1_q16 = (int32_t)r1 << 16;
+            st->bl2_q16 = (int32_t)r2 << 16;
         }
 
-        bl1 = st->bl1_q4 >> 4;
-        bl2 = st->bl2_q4 >> 4;
+        bl1 = st->bl1_q16 >> 16;
+        bl2 = st->bl2_q16 >> 16;
         d1 = (int32_t)y1 - bl1;
         d2 = (int32_t)y2 - bl2;
         rel1 = (d1 > 0) ? (uint16_t)d1 : 0u;
@@ -176,10 +176,10 @@ void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
         if (st->state == L1_STATE_IDLE) {
             /* Fast idle baseline adaptation during warmup; gated IIR thereafter. */
             if (st->idle_samples < 128u) {
-                st->bl1_q4 += (((int32_t)y1 << 4) - st->bl1_q4) >> 3;
-                st->bl2_q4 += (((int32_t)y2 << 4) - st->bl2_q4) >> 3;
+                st->bl1_q16 += (((int32_t)y1 << 16) - st->bl1_q16) >> 3;
+                st->bl2_q16 += (((int32_t)y2 << 16) - st->bl2_q16) >> 3;
                 int32_t ad = (d1 < 0) ? -d1 : d1;
-                st->mad1_q4 += ((ad << 4) - st->mad1_q4) >> 4;
+                st->mad1_q16 += ((ad << 16) - st->mad1_q16) >> 4;
                 st->idle_samples++;
                 st->total_samples++;
                 continue;
@@ -212,15 +212,19 @@ void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
                 st->ev_valley = rel1;
                 st->ev_second_pk = 0u;
             } else {
-                /* Idle-only baseline & noise tracking (prevents bursts dragging baseline). */
-                st->bl1_q4 += (((int32_t)y1 << 4) - st->bl1_q4) >> 8;
-                st->bl2_q4 += (((int32_t)y2 << 4) - st->bl2_q4) >> 8;
+                /* Idle-only baseline & noise tracking (prevents bursts dragging baseline).
+                 * Gate Ch2 tracking on rel2 < thr_hi_cur so Ch2 pulses cannot drag Ch2
+                 * baseline upward when Ch1 is stuck/open and stays IDLE. */
+                st->bl1_q16 += (((int32_t)y1 << 16) - st->bl1_q16) >> 8;
+                if (rel2 < st->thr_hi_cur) {
+                    st->bl2_q16 += (((int32_t)y2 << 16) - st->bl2_q16) >> 8;
+                }
                 if ((st->idle_samples & 7u) == 0u) {
                     int32_t ad = (d1 < 0) ? -d1 : d1;
                     int32_t est_hi;
-                    st->mad1_q4 += ((ad << 4) - st->mad1_q4) >> 6;
+                    st->mad1_q16 += ((ad << 16) - st->mad1_q16) >> 6;
                     /* ~4.8 * sigma (sigma ~ 1.25 * MAD -> 6 * MAD) */
-                    est_hi = (6 * st->mad1_q4) >> 4;
+                    est_hi = (6 * (st->mad1_q16 >> 12)) >> 4;
                     if (est_hi < (int32_t)st->cfg.thr_hi_min) {
                         est_hi = (int32_t)st->cfg.thr_hi_min;
                     }
@@ -313,28 +317,42 @@ void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
     st->ch2_sat_samples += sat2_half;
 
     if (n >= 64u) {
+        uint32_t cur_flags = __atomic_load_n(&st->sticky_health_flags, __ATOMIC_RELAXED);
+        uint32_t set_flags = 0u;
+        uint32_t clr_flags = 0u;
+        uint32_t eff_faults;
+        int32_t bl1_cur = st->bl1_q16 >> 16;
+        int32_t bl2_cur = st->bl2_q16 >> 16;
+
         if ((max1 == min1) || (min1 >= st->cfg.sat_level) || (max1 == 0u)) {
-            st->sticky_health_flags |= HP_FLG_CH1_FAULT;
+            set_flags |= HP_FLG_CH1_FAULT;
+            clr_flags |= HP_FLG_BASELINE_DRIFT_CH1;
         }
         if ((max2 == min2) || (min2 >= st->cfg.sat_level) || (max2 == 0u)) {
-            st->sticky_health_flags |= HP_FLG_CH2_FAULT;
+            set_flags |= HP_FLG_CH2_FAULT;
+            clr_flags |= HP_FLG_BASELINE_DRIFT_CH2;
         }
-        {
-            int32_t bl1_cur = st->bl1_q4 >> 4;
-            int32_t bl2_cur = st->bl2_q4 >> 4;
-            if (bl1_cur < 128 || bl1_cur > 512) {
-                st->sticky_health_flags |= HP_FLG_BASELINE_DRIFT_CH1;
-            }
-            if (bl2_cur < 128 || bl2_cur > 512) {
-                st->sticky_health_flags |= HP_FLG_BASELINE_DRIFT_CH2;
-            }
+        eff_faults = cur_flags | set_flags;
+
+        if ((eff_faults & HP_FLG_CH1_FAULT) == 0u && (bl1_cur < 128 || bl1_cur > 512)) {
+            set_flags |= HP_FLG_BASELINE_DRIFT_CH1;
+        }
+        if ((eff_faults & HP_FLG_CH2_FAULT) == 0u && (bl2_cur < 128 || bl2_cur > 512)) {
+            set_flags |= HP_FLG_BASELINE_DRIFT_CH2;
         }
         /* Ignore rail-stuck faults when reporting saturation vs open/rail fault */
-        if (sat1_half >= 4u && (st->sticky_health_flags & HP_FLG_CH1_FAULT) == 0u) {
-            st->sticky_health_flags |= HP_FLG_ADC_SAT_CH1;
+        if (sat1_half >= 4u && (eff_faults & HP_FLG_CH1_FAULT) == 0u) {
+            set_flags |= HP_FLG_ADC_SAT_CH1;
         }
-        if (sat2_half >= 4u && (st->sticky_health_flags & HP_FLG_CH2_FAULT) == 0u) {
-            st->sticky_health_flags |= HP_FLG_ADC_SAT_CH2;
+        if (sat2_half >= 4u && (eff_faults & HP_FLG_CH2_FAULT) == 0u) {
+            set_flags |= HP_FLG_ADC_SAT_CH2;
+        }
+
+        if (set_flags != 0u) {
+            (void)__atomic_fetch_or(&st->sticky_health_flags, set_flags, __ATOMIC_RELEASE);
+        }
+        if ((clr_flags & cur_flags) != 0u) {
+            (void)__atomic_fetch_and(&st->sticky_health_flags, ~clr_flags, __ATOMIC_RELEASE);
         }
     }
 }

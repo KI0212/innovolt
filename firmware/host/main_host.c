@@ -7,6 +7,7 @@
 #include "layer2_classify.h"
 #include "layer3_telemetry.h"
 #include "mock_platform.h"
+#include "selftest.h"
 
 /* Static firmware RAM allocations (mirrors embedded Cortex-M4 static-only layout). */
 static MockDma          g_dma;
@@ -23,7 +24,7 @@ static void usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s --in <stream.bin> [--out <summary.json>] [--events <events.csv>] "
             "[--uart-out <frames.bin>] [--maf-taps 1|2|4|8] [--baseline-mode] "
-            "[--stall-l3] [--stall-l2-ms <ms>]\n", prog);
+            "[--stall-l3] [--stall-l2-ms <ms>] [--bist] [--cal-bead <bead.bin>]\n", prog);
 }
 
 static uint32_t drain_layer2(FILE *ev_fp) {
@@ -44,14 +45,94 @@ static uint32_t drain_layer2(FILE *ev_fp) {
     return count;
 }
 
+static int run_bead_calibration(const char *bead_path, const Layer1Config *cfg) {
+    FILE *fb = fopen(bead_path, "rb");
+    AdcSamplePair *bstream;
+    long fsz;
+    uint32_t n_pairs;
+    uint32_t off = 0u;
+    uint64_t sum_pk = 0u;
+    uint32_t cnt_pk = 0u;
+    PulseEvent ev;
+    PulseEvent rep;
+
+    if (fb == NULL) {
+        fprintf(stderr, "Failed to open calibration bead stream: %s\n", bead_path);
+        return 0;
+    }
+    fseek(fb, 0, SEEK_END);
+    fsz = ftell(fb);
+    fseek(fb, 0, SEEK_SET);
+    n_pairs = (uint32_t)((size_t)fsz / sizeof(AdcSamplePair));
+    bstream = (AdcSamplePair *)malloc((size_t)n_pairs * sizeof(AdcSamplePair));
+    if (bstream == NULL) {
+        fclose(fb);
+        return 0;
+    }
+    if (fread(bstream, sizeof(AdcSamplePair), n_pairs, fb) != n_pairs) {
+        free(bstream);
+        fclose(fb);
+        return 0;
+    }
+    fclose(fb);
+
+    mock_dma_init(&g_dma);
+    PulseEventRing_init(&g_event_ring);
+    layer1_init(&g_l1, cfg);
+
+    while (off < n_pairs) {
+        uint32_t chunk = n_pairs - off;
+        uint8_t dma_idx = 0u;
+        const AdcSamplePair *half;
+        if (chunk > HP_DMA_HALF_SAMPLES) {
+            chunk = HP_DMA_HALF_SAMPLES;
+        }
+        half = mock_dma_fill_half(&g_dma, &bstream[off], chunk, &dma_idx);
+        (void)dma_idx;
+        layer1_process_half(&g_l1, half, chunk, &g_event_ring);
+        while (PulseEventRing_pop(&g_event_ring, &ev)) {
+            uint32_t sp = ((uint32_t)ev.flags & HP_EVF_SUBPEAK_MASK) >> HP_EVF_SUBPEAK_SHIFT;
+            if (sp <= 1u && ev.peak_ch1 >= 20u &&
+                (ev.flags & (HP_EVF_SAT_CH1 | HP_EVF_TRUNC_START | HP_EVF_TRUNC_END)) == 0u) {
+                sum_pk += (uint64_t)ev.peak_ch1;
+                cnt_pk++;
+            }
+        }
+        off += chunk;
+    }
+    layer1_flush(&g_l1, &g_event_ring);
+    while (PulseEventRing_pop(&g_event_ring, &ev)) {
+        uint32_t sp = ((uint32_t)ev.flags & HP_EVF_SUBPEAK_MASK) >> HP_EVF_SUBPEAK_SHIFT;
+        if (sp <= 1u && ev.peak_ch1 >= 20u &&
+            (ev.flags & (HP_EVF_SAT_CH1 | HP_EVF_TRUNC_START | HP_EVF_TRUNC_END)) == 0u) {
+            sum_pk += (uint64_t)ev.peak_ch1;
+            cnt_pk++;
+        }
+    }
+    free(bstream);
+
+    if (cnt_pk == 0u) {
+        return 0;
+    }
+    memset(&rep, 0, sizeof(rep));
+    rep.peak_ch1 = (uint16_t)(sum_pk / (uint64_t)cnt_pk);
+    rep.width_samples = 60u;
+    rep.flags = (uint16_t)(1u << HP_EVF_SUBPEAK_SHIFT);
+    return layer2_calibrate_from_bead(&g_l2, &rep, q16_from_int(50));
+}
+
 int main(int argc, char **argv) {
     const char *in_path = NULL;
     const char *out_path = NULL;
     const char *ev_path = NULL;
     const char *uart_path = NULL;
+    const char *cal_bead_path = NULL;
     uint8_t maf_taps = 4u;
     uint8_t baseline_mode = 0u;
     int stall_l3 = 0;
+    int run_bist = 0;
+    int bist_ok = 1;
+    uint32_t bist_mask = 0u;
     uint32_t stall_l2_ms = 0u;
     int i;
 
@@ -72,12 +153,23 @@ int main(int argc, char **argv) {
             stall_l3 = 1;
         } else if (strcmp(argv[i], "--stall-l2-ms") == 0 && i + 1 < argc) {
             stall_l2_ms = (uint32_t)atoi(argv[++i]);
+        } else if (strcmp(argv[i], "--bist") == 0) {
+            run_bist = 1;
+        } else if (strcmp(argv[i], "--cal-bead") == 0 && i + 1 < argc) {
+            cal_bead_path = argv[++i];
         } else {
             usage(argv[0]);
             return 1;
         }
     }
     if (in_path == NULL) {
+        if (run_bist != 0) {
+            PulseEventRing_init(&g_event_ring);
+            FlaggedEventRing_init(&g_flagged_ring);
+            bist_ok = hp_run_bist(&g_l1, &g_l2, &g_l3, &g_event_ring, &g_flagged_ring, &bist_mask);
+            printf("BIST %s mask=0x%x\n", bist_ok ? "PASS" : "FAIL", bist_mask);
+            return bist_ok ? 0 : 1;
+        }
         usage(argv[0]);
         return 1;
     }
@@ -113,11 +205,6 @@ int main(int argc, char **argv) {
     }
 
     /* Initialize mock hardware + 3-layer firmware stack. */
-    mock_dma_init(&g_dma);
-    mock_uart_init(&g_uart, g_uart_backing, (uint32_t)sizeof(g_uart_backing));
-    PulseEventRing_init(&g_event_ring);
-    FlaggedEventRing_init(&g_flagged_ring);
-
     Layer1Config cfg;
     cfg.maf_taps = maf_taps;
     cfg.min_pulse_samples = 6u;
@@ -125,9 +212,37 @@ int main(int argc, char **argv) {
     cfg.end_debounce = 4u;
     cfg.thr_hi_min = 12u;
     cfg.sat_level = 4080u;
+
+    mock_dma_init(&g_dma);
+    mock_uart_init(&g_uart, g_uart_backing, (uint32_t)sizeof(g_uart_backing));
+    PulseEventRing_init(&g_event_ring);
+    FlaggedEventRing_init(&g_flagged_ring);
+
+    if (run_bist != 0) {
+        bist_ok = hp_run_bist(&g_l1, &g_l2, &g_l3, &g_event_ring, &g_flagged_ring, &bist_mask);
+    }
+
+    /* Re-init with requested config/mode (preserving BIST failure flag if any). */
     layer1_init(&g_l1, &cfg);
     layer2_init(&g_l2, baseline_mode);
     layer3_init(&g_l3);
+    if (run_bist != 0 && bist_ok == 0) {
+        g_l2.active_flags |= HP_FLG_BIST_FAIL;
+    }
+
+    if (cal_bead_path != NULL) {
+        if (!run_bead_calibration(cal_bead_path, &cfg)) {
+            fprintf(stderr, "Calibration bead stream rejected: %s\n", cal_bead_path);
+            free(stream);
+            if (ev_fp != NULL) fclose(ev_fp);
+            return 1;
+        }
+        /* Reset L1/rings before main stream while keeping calibrated gain & flags in L2. */
+        mock_dma_init(&g_dma);
+        PulseEventRing_init(&g_event_ring);
+        FlaggedEventRing_init(&g_flagged_ring);
+        layer1_init(&g_l1, &cfg);
+    }
 
     /* Simulate DMA half-transfer cadence (512 sample pairs = 102.4 us @ 5 MSPS).
      * Layer 1 ALWAYS runs first (highest priority). If stall_l2_ms > 0, Layer 2
@@ -164,12 +279,34 @@ int main(int argc, char **argv) {
 
     layer1_flush(&g_l1, &g_event_ring);
     (void)drain_layer2(ev_fp);
+
+    if (!stall_l3) {
+        uint32_t tries = 0u;
+        while ((FlaggedEventRing_count(&g_flagged_ring) > 0u || g_l3.tx_len > 0u) && tries < 1024u) {
+            (void)layer3_drain_flagged(&g_l3, &g_flagged_ring, HP_FLAGGED_RING_CAP, mock_uart_write, &g_uart);
+            (void)layer3_flush_pending(&g_l3, mock_uart_write, &g_uart);
+            tries++;
+        }
+        tries = 0u;
+        while (!layer3_publish_histograms(&g_l3, &g_l2, mock_uart_write, &g_uart) && tries < 64u) {
+            tries++;
+        }
+    }
+
+    /* Record pre-summary rolling digest on snapshot; final authoritative digest is emitted via HP_MSG_LOG_DIGEST. */
+    layer2_set_log_digest(&g_l2, g_l3.log_hash);
     layer2_finalize_snapshot(&g_l2, g_l1.sticky_health_flags, g_l1.total_samples,
                              g_l1.l1_drop_cnt, g_l1.l1_overrun_cnt);
 
     if (!stall_l3) {
-        (void)layer3_drain_flagged(&g_l3, &g_flagged_ring, HP_FLAGGED_RING_CAP, mock_uart_write, &g_uart);
-        (void)layer3_publish_summary(&g_l3, &g_l2, mock_uart_write, &g_uart);
+        uint32_t tries = 0u;
+        while (!layer3_publish_summary(&g_l3, &g_l2, mock_uart_write, &g_uart) && tries < 64u) {
+            tries++;
+        }
+        tries = 0u;
+        while (!layer3_publish_log_digest(&g_l3, mock_uart_write, &g_uart) && tries < 64u) {
+            tries++;
+        }
     }
 
     if (uart_path != NULL && g_uart.len > 0u) {
@@ -191,6 +328,7 @@ int main(int argc, char **argv) {
         uint32_t static_ram_bytes = (uint32_t)(
             sizeof(g_dma.buf) + sizeof(g_event_ring) + sizeof(g_flagged_ring) +
             sizeof(g_l1) + sizeof(g_l2) + sizeof(g_l3));
+        uint32_t bi;
         fprintf(fout,
                 "{\n"
                 "  \"source\": \"host_c\",\n"
@@ -218,8 +356,13 @@ int main(int argc, char **argv) {
                 "  \"max_event_ring_depth\": %u,\n"
                 "  \"uart_frames_sent\": %u,\n"
                 "  \"uart_bytes_sent\": %u,\n"
-                "  \"fw_data_struct_bytes\": %u\n"
-                "}\n",
+                "  \"fw_data_struct_bytes\": %u,\n"
+                "  \"bist_ok\": %d,\n"
+                "  \"bist_mask\": %u,\n"
+                "  \"inv_gain_fl_per_cnt_q16\": %d,\n"
+                "  \"log_digest\": %u,\n"
+                "  \"tx_partial_retries\": %u,\n"
+                "  \"rbc_hist\": [",
                 snap.samples_processed, snap.total_events, snap.rbc_count, snap.plt_count,
                 snap.rbc_count_corrected, snap.plt_count_corrected, snap.coincident_count,
                 snap.off_axis_count, snap.unknown_count, snap.noise_count, snap.sat_count,
@@ -227,7 +370,16 @@ int main(int argc, char **argv) {
                 snap.mpv_fl_q16, snap.coinc_loss_pct_q16, snap.weff_ema_us_q16,
                 snap.l1_drop_cnt, snap.l1_overrun_cnt, snap.l2_telem_drop_cnt,
                 (uint32_t)g_l1.max_ring_depth, g_l3.frames_sent, g_uart.len,
-                static_ram_bytes);
+                static_ram_bytes, bist_ok, bist_mask, snap.inv_gain_fl_per_cnt_q16,
+                g_l3.log_hash, g_l3.tx_partial_retries);
+        for (bi = 0u; bi < HP_RBC_HIST_BINS; ++bi) {
+            fprintf(fout, "%s%u", (bi == 0u) ? "" : ",", g_l2.rbc_hist[bi]);
+        }
+        fprintf(fout, "],\n  \"plt_hist\": [");
+        for (bi = 0u; bi < HP_PLT_HIST_BINS; ++bi) {
+            fprintf(fout, "%s%u", (bi == 0u) ? "" : ",", g_l2.plt_hist[bi]);
+        }
+        fprintf(fout, "]\n}\n");
         if (out_path != NULL) {
             fclose(fout);
         }

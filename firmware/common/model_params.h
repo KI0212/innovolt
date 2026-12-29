@@ -32,7 +32,7 @@
 #define HP_OVL_W_WEFF_Q16           ((q16_16_t)-10333)
 #define HP_OVL_W_FF_Q16             ((q16_16_t)-332032)
 #define HP_OVL_BIAS_Q16             ((q16_16_t)-250696)
-#define HP_OVL_ABSTAIN_MARGIN_Q16   ((q16_16_t)49152)
+#define HP_OVL_ABSTAIN_MARGIN_Q16   ((q16_16_t)65536)
 #define HP_OVL_MAX_MARGIN_Q16       ((q16_16_t)393216)
 
 /* Clinical-inspired academic index & instrument anomaly thresholds */
@@ -48,7 +48,7 @@
 
 #define HP_CONF_LUT_SIZE            16
 static const uint8_t HP_CONF_LUT[HP_CONF_LUT_SIZE] = {
-    128, 148, 232, 250, 250, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252
+    128, 148, 148, 250, 250, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252, 252
 };
 
 #define HP_POISSON_LUT_SIZE         128

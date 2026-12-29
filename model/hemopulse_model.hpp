@@ -1,11 +1,15 @@
 #ifndef HEMOPULSE_MODEL_HPP
 #define HEMOPULSE_MODEL_HPP
 
+#include <array>
 #include <cstdint>
 #include <vector>
 #include "cycle_model.hpp"
 
 namespace hemopulse {
+
+constexpr uint32_t kModelRbcHistBins = 128u;
+constexpr uint32_t kModelPltHistBins = 64u;
 
 struct SamplePair {
     uint16_t ch1;
@@ -44,14 +48,18 @@ struct ModelSummary {
     int32_t  mpv_fl_q16 = 0;
     int32_t  coinc_loss_pct_q16 = 0;
     int32_t  weff_ema_us_q16 = 0;
+    int32_t  inv_gain_fl_per_cnt_q16 = 0;
     uint32_t samples_processed = 0;
+    std::array<uint32_t, kModelRbcHistBins> rbc_hist{};
+    std::array<uint32_t, kModelPltHistBins> plt_hist{};
     CycleStats cycles{};
     std::vector<EventRecord> events;
 };
 
 class HemoPulseModel {
 public:
-    explicit HemoPulseModel(uint8_t maf_taps = 4u, bool baseline_mode = false);
+    explicit HemoPulseModel(uint8_t maf_taps = 4u, bool baseline_mode = false,
+                            int32_t inv_gain_q16 = 0);
 
     // Run full dual-channel sample stream through independent C++ Q16.16 model.
     ModelSummary run_stream(const std::vector<SamplePair>& samples);
@@ -60,6 +68,8 @@ private:
     uint8_t maf_taps_;
     uint8_t maf_shift_;
     bool baseline_mode_;
+    int32_t inv_gain_q16_;
+    bool calibrated_;
     uint16_t min_pulse_samples_ = 6u;
     uint16_t max_pulse_samples_ = 512u;
     uint16_t end_debounce_ = 4u;

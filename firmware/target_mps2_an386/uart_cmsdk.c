@@ -41,6 +41,17 @@ void uart0_put_u32(uint32_t v) {
     }
 }
 
+void uart0_put_i32(int32_t v) {
+    uint32_t mag;
+    if (v < 0) {
+        uart0_putc('-');
+        mag = (uint32_t)(-(v + 1)) + 1u;
+    } else {
+        mag = (uint32_t)v;
+    }
+    uart0_put_u32(mag);
+}
+
 void uart0_put_hex8(uint8_t v) {
     static const char HEX[] = "0123456789ABCDEF";
     uart0_putc(HEX[(v >> 4) & 0xFu]);

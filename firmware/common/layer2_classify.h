@@ -27,8 +27,13 @@ typedef struct {
 } ClassifyResult;
 
 typedef struct {
-    uint8_t baseline_mode; /* 0 = hybrid Q16.16 classifier, 1 = simple volume-threshold baseline */
-    uint8_t reserved[3];
+    uint8_t  baseline_mode; /* 0 = hybrid Q16.16 classifier, 1 = simple volume-threshold baseline */
+    uint8_t  calibrated;
+    uint8_t  ch2_fault_latched;
+    uint8_t  reserved;
+
+    q16_16_t inv_gain_fl_per_cnt_q16;
+    uint32_t log_digest;
 
     /* Histograms (uint32_t -> zero overflow even over long runs). */
     uint32_t rbc_hist[HP_RBC_HIST_BINS];
@@ -45,11 +50,18 @@ typedef struct {
     uint32_t bubble_count;
     uint32_t total_events;
 
-    /* Running Q16.16 effective width EMA for clog detection. */
+    /* Running Q16.16 effective width EMA & 10 ms (50,000-sample) rate windows for clog detection. */
     q16_16_t weff_ema_us_q16;
     uint32_t weff_ema_samples;
     uint32_t rbc_like_seen;
     uint32_t ch2_zero_seen;
+    uint32_t cur_win_idx;
+    uint32_t cur_win_events;
+    uint32_t win_cnt_0;
+    uint32_t win_cnt_last;
+    uint8_t  has_win_0;
+    uint8_t  has_win_last;
+    uint8_t  win_pad[2];
 
     /* Diagnostics & telemetry drop counter. */
     uint32_t active_flags;
@@ -64,6 +76,14 @@ typedef struct {
 } Layer2State;
 
 void layer2_init(Layer2State *st, uint8_t baseline_mode);
+
+/* Calibrate ADC -> fL gain from a clean unimodal reference bead pulse.
+ * Returns 1 if accepted, 0 if rejected (null, low peak, truncated, saturated, or non-positive vol). */
+int layer2_calibrate_from_bead(Layer2State *st, const PulseEvent *bead_ev,
+                               q16_16_t known_vol_fl_q16);
+
+/* Record rolling FNV-1a telemetry digest for inclusion in StatsSnapshot. */
+void layer2_set_log_digest(Layer2State *st, uint32_t digest);
 
 /* Classify one isolated PulseEvent in pure Q16.16 fixed point (zero float). */
 void layer2_classify_event(Layer2State *st, const PulseEvent *ev,

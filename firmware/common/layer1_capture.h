@@ -37,10 +37,10 @@ typedef struct {
     uint8_t  maf_shift;
     uint8_t  maf_filled;
 
-    /* Adaptive baseline & MAD noise estimate in Q12.4 (sub-count precision). */
-    int32_t  bl1_q4;
-    int32_t  bl2_q4;
-    int32_t  mad1_q4;
+    /* Adaptive baseline & MAD noise estimate in Q16.16 (consistent Q16.16 data path). */
+    int32_t  bl1_q16;
+    int32_t  bl2_q16;
+    int32_t  mad1_q16;
     uint32_t idle_samples;
     uint32_t total_samples;
 

@@ -10,13 +10,22 @@
 static void print_usage(const char* prog) {
     std::fprintf(stderr,
         "Usage: %s --in <stream.bin> [--out <summary.json>] [--events <events.csv>] "
-        "[--maf-taps 1|2|4|8] [--baseline-mode]\n", prog);
+        "[--maf-taps 1|2|4|8] [--baseline-mode] [--inv-gain-q16 <q16>]\n", prog);
+}
+
+static void write_u32_array(std::FILE* of, const uint32_t* arr, size_t n) {
+    std::fprintf(of, "[");
+    for (size_t i = 0; i < n; ++i) {
+        std::fprintf(of, "%s%u", (i == 0 ? "" : ", "), arr[i]);
+    }
+    std::fprintf(of, "]");
 }
 
 int main(int argc, char** argv) {
     std::string in_path, out_path, ev_path;
     uint8_t maf_taps = 4u;
     bool baseline_mode = false;
+    int32_t inv_gain_q16 = 0;
 
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
@@ -25,6 +34,7 @@ int main(int argc, char** argv) {
         else if (a == "--events" && i + 1 < argc) ev_path = argv[++i];
         else if (a == "--maf-taps" && i + 1 < argc) maf_taps = static_cast<uint8_t>(std::atoi(argv[++i]));
         else if (a == "--baseline-mode") baseline_mode = true;
+        else if (a == "--inv-gain-q16" && i + 1 < argc) inv_gain_q16 = static_cast<int32_t>(std::strtol(argv[++i], nullptr, 10));
         else { print_usage(argv[0]); return 1; }
     }
     if (in_path.empty()) { print_usage(argv[0]); return 1; }
@@ -38,12 +48,12 @@ int main(int argc, char** argv) {
     ifs.seekg(0, std::ios::beg);
     size_t n_pairs = static_cast<size_t>(sz) / sizeof(hemopulse::SamplePair);
     std::vector<hemopulse::SamplePair> samples(n_pairs);
-    if (!ifs.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(n_pairs * sizeof(hemopulse::SamplePair)))) {
+    if (n_pairs > 0 && !ifs.read(reinterpret_cast<char*>(samples.data()), static_cast<std::streamsize>(n_pairs * sizeof(hemopulse::SamplePair)))) {
         std::fprintf(stderr, "Failed to read input: %s\n", in_path.c_str());
         return 1;
     }
 
-    hemopulse::HemoPulseModel model(maf_taps, baseline_mode);
+    hemopulse::HemoPulseModel model(maf_taps, baseline_mode, inv_gain_q16);
     auto s = model.run_stream(samples);
 
     if (!ev_path.empty()) {
@@ -61,6 +71,9 @@ int main(int argc, char** argv) {
 
     double mean_l2_cyc = s.cycles.l2_events ? static_cast<double>(s.cycles.l2_total_cycles) / s.cycles.l2_events : 0.0;
     double l1_cyc_per_sample = s.samples_processed ? static_cast<double>(s.cycles.l1_total_cycles) / s.samples_processed : 0.0;
+    double est_l2_energy_nj = mean_l2_cyc * hemopulse::CycleCostParams::kEnergyNjPerCycle;
+    double l1_cyc_per_pulse = s.cycles.l2_events ? static_cast<double>(s.cycles.l1_total_cycles) / s.cycles.l2_events : 0.0;
+    double est_total_energy_nj = (mean_l2_cyc + l1_cyc_per_pulse) * hemopulse::CycleCostParams::kEnergyNjPerCycle;
 
     std::FILE* of = out_path.empty() ? stdout : std::fopen(out_path.c_str(), "w");
     if (!of) return 1;
@@ -85,18 +98,27 @@ int main(int argc, char** argv) {
         "  \"mpv_fl_q16\": %d,\n"
         "  \"coinc_loss_pct_q16\": %d,\n"
         "  \"weff_ema_us_q16\": %d,\n"
+        "  \"inv_gain_fl_per_cnt_q16\": %d,\n"
         "  \"l1_cycles_per_sample_est\": %.2f,\n"
         "  \"l2_mean_cycles_est\": %.2f,\n"
         "  \"l2_max_cycles_est\": %u,\n"
-        "  \"l2_min_cycles_est\": %u\n"
-        "}\n",
+        "  \"l2_min_cycles_est\": %u,\n"
+        "  \"est_energy_nj_per_pulse\": %.2f,\n"
+        "  \"est_total_energy_nj_per_pulse\": %.2f,\n"
+        "  \"rbc_hist\": ",
         s.samples_processed, s.total_events, s.rbc_count, s.plt_count,
         s.rbc_count_corrected, s.plt_count_corrected, s.coincident_count,
         s.off_axis_count, s.unknown_count, s.noise_count, s.sat_count,
         s.bubble_count, s.active_flags, s.mcv_fl_q16, s.rdw_pct_q16,
         s.mpv_fl_q16, s.coinc_loss_pct_q16, s.weff_ema_us_q16,
+        s.inv_gain_fl_per_cnt_q16,
         l1_cyc_per_sample, mean_l2_cyc, s.cycles.l2_max_cycles,
-        s.cycles.l2_events ? s.cycles.l2_min_cycles : 0u);
+        s.cycles.l2_events ? s.cycles.l2_min_cycles : 0u,
+        est_l2_energy_nj, est_total_energy_nj);
+    write_u32_array(of, s.rbc_hist.data(), s.rbc_hist.size());
+    std::fprintf(of, ",\n  \"plt_hist\": ");
+    write_u32_array(of, s.plt_hist.data(), s.plt_hist.size());
+    std::fprintf(of, "\n}\n");
     if (!out_path.empty()) std::fclose(of);
     return 0;
 }

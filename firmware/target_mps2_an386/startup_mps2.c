@@ -12,11 +12,13 @@ void SVC_Handler(void);
 void PendSV_Handler(void);
 void SysTick_Handler(void);
 
-static void Default_Handler(void) {
+void Default_Handler(void) {
     for (;;) {
         __asm volatile ("wfi");
     }
 }
+
+void DMA_HalfTransfer_IRQHandler(void) __attribute__((weak, alias("Default_Handler")));
 
 void Reset_Handler(void) {
     uint32_t *src = &_sidata;
@@ -45,19 +47,20 @@ __attribute__((section(".isr_vector"), used))
 void (*const g_vector_table[16 + 32])(void) = {
     (void (*)(void))&_estack,
     Reset_Handler,
-    Default_Handler, /* NMI */
-    Default_Handler, /* HardFault */
-    Default_Handler, /* MemManage */
-    Default_Handler, /* BusFault */
-    Default_Handler, /* UsageFault */
+    Default_Handler,              /* NMI */
+    Default_Handler,              /* HardFault */
+    Default_Handler,              /* MemManage */
+    Default_Handler,              /* BusFault */
+    Default_Handler,              /* UsageFault */
     0, 0, 0, 0,
     SVC_Handler,
-    Default_Handler, /* DebugMon */
+    Default_Handler,              /* DebugMon */
     0,
     PendSV_Handler,
     SysTick_Handler,
-    /* External IRQs (unused in polling/self-test feeder; DMA IRQ can bind here) */
-    Default_Handler, Default_Handler, Default_Handler, Default_Handler,
+    /* External IRQ0: simulated DMA half-transfer complete interrupt */
+    DMA_HalfTransfer_IRQHandler,
+    Default_Handler, Default_Handler, Default_Handler,
     Default_Handler, Default_Handler, Default_Handler, Default_Handler,
     Default_Handler, Default_Handler, Default_Handler, Default_Handler,
     Default_Handler, Default_Handler, Default_Handler, Default_Handler,

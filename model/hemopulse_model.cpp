@@ -12,8 +12,9 @@ namespace hemopulse {
 namespace {
 
 constexpr uint32_t kHalfBufSamples = 512u;
-constexpr uint32_t kRbcBins = 128u;
-constexpr uint32_t kPltBins = 64u;
+constexpr uint32_t kRbcBins = kModelRbcHistBins;
+constexpr uint32_t kPltBins = kModelPltHistBins;
+constexpr uint32_t kClogWinSamples = 50000u;
 
 constexpr uint16_t kEvfSatCh1 = 1u << 0;
 constexpr uint16_t kEvfSatCh2 = 1u << 1;
@@ -56,9 +57,18 @@ constexpr uint32_t kFlgFault1 = 1u << 9;
 constexpr uint32_t kFlgFault2 = 1u << 10;
 constexpr uint32_t kFlgHighConc = 1u << 11;
 constexpr uint32_t kFlgAutoDilute = 1u << 12;
+constexpr uint32_t kFlgCalibrated = 1u << 17;
 
 constexpr int32_t kQMax = 2147483647;
 constexpr int32_t kQMin = -2147483647 - 1;
+constexpr int32_t kWeffClogPivotQ16   = 1114112;  // 17.0 us
+constexpr int32_t kWeffAdaptLoQ16     = 996147;   // 15.2 us
+constexpr int32_t kWeffAdaptDeltaQ16  = 163840;   //  2.5 us
+constexpr int32_t kWeffAdaptHiDelQ16  = 327680;   //  5.0 us
+constexpr int32_t kOffAxisDipMaxQ16   = 42598;    //  0.65
+constexpr int32_t kOffAxisMaxWidthQ16 = 3670016;  // 56.0 us
+constexpr int32_t kOffAxisMaxWeffQ16  = 1736704;  // 26.5 us
+constexpr int32_t kFlatTopFfMinQ16    = 28180;    //  0.43 (matches layer2_classify.c)
 
 inline int32_t qsat(int64_t x) {
     if (x > static_cast<int64_t>(kQMax)) return kQMax;
@@ -89,10 +99,33 @@ inline int32_t qdiv(int32_t a, int32_t b) {
     return q > static_cast<uint64_t>(kQMax) ? kQMax : static_cast<int32_t>(q);
 }
 
+/* Pure 32-bit unsigned ratio in Q16.16 — mirrors firmware q16_ratio_u32() bit-for-bit
+ * (zero 64-bit divide / __aeabi_uldivmod on Cortex-M4). */
 inline int32_t qratio(uint32_t num, uint32_t den) {
     if (den == 0u) return kQMax;
-    uint64_t q = (static_cast<uint64_t>(num) << 16) / den;
-    return q > static_cast<uint64_t>(kQMax) ? kQMax : static_cast<int32_t>(q);
+    if (num <= 0xFFFFu) {
+        uint32_t q = (num << 16) / den;
+        return (q > static_cast<uint32_t>(kQMax)) ? kQMax : static_cast<int32_t>(q);
+    }
+    uint32_t q_int = num / den;
+    if (q_int > 32767u) return kQMax;
+    uint32_t rem = num - q_int * den;
+    if (rem == 0u) return static_cast<int32_t>(q_int << 16);
+    while (den > 0x00FFFFFFu) {
+        rem >>= 1;
+        den >>= 1;
+    }
+    uint32_t frac;
+    if (rem >= den) {
+        frac = 0xFFFFu;
+    } else {
+        uint32_t hi = (rem << 8) / den;
+        uint32_t r2 = (rem << 8) - hi * den;
+        uint32_t lo = (r2 << 8) / den;
+        frac = (hi << 8) | lo;
+    }
+    uint32_t q = (q_int << 16) | frac;
+    return (q > static_cast<uint32_t>(kQMax)) ? kQMax : static_cast<int32_t>(q);
 }
 
 uint32_t isqrt_u64(uint64_t n) {
@@ -113,9 +146,8 @@ uint32_t isqrt_u64(uint64_t n) {
 uint8_t conf_lut_lookup(int32_t abs_m) {
     if (abs_m <= 0) return HP_CONF_LUT[0];
     if (abs_m >= HP_OVL_MAX_MARGIN_Q16) return HP_CONF_LUT[HP_CONF_LUT_SIZE - 1u];
-    int32_t idx = static_cast<int32_t>(
-        (static_cast<int64_t>(abs_m) * HP_CONF_LUT_SIZE) / HP_OVL_MAX_MARGIN_Q16);
-    idx = std::clamp(idx, 0, HP_CONF_LUT_SIZE - 1);
+    uint32_t idx = static_cast<uint32_t>(abs_m) / static_cast<uint32_t>(HP_OVL_MAX_MARGIN_Q16 / HP_CONF_LUT_SIZE);
+    if (idx >= HP_CONF_LUT_SIZE) idx = HP_CONF_LUT_SIZE - 1u;
     return HP_CONF_LUT[idx];
 }
 
@@ -147,25 +179,34 @@ struct RawPulse {
 
 } // namespace
 
-HemoPulseModel::HemoPulseModel(uint8_t maf_taps, bool baseline_mode)
+HemoPulseModel::HemoPulseModel(uint8_t maf_taps, bool baseline_mode, int32_t inv_gain_q16)
     : maf_taps_(maf_taps), baseline_mode_(baseline_mode) {
     if (maf_taps_ == 8u) maf_shift_ = 3u;
     else if (maf_taps_ == 4u) maf_shift_ = 2u;
     else if (maf_taps_ == 2u) maf_shift_ = 1u;
     else { maf_taps_ = 1u; maf_shift_ = 0u; }
+
+    if (inv_gain_q16 > 0) {
+        inv_gain_q16_ = inv_gain_q16;
+        calibrated_ = (inv_gain_q16 != HP_INV_GAIN_FL_PER_CNT_Q16);
+    } else {
+        inv_gain_q16_ = HP_INV_GAIN_FL_PER_CNT_Q16;
+        calibrated_ = false;
+    }
 }
 
 ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) {
     ModelSummary out{};
     out.samples_processed = static_cast<uint32_t>(samples.size());
+    out.inv_gain_fl_per_cnt_q16 = inv_gain_q16_;
 
-    // Layer 1 state
+    // Layer 1 state (Q16.16 baseline and MAD tracking)
     std::array<uint16_t, 8> mb1{}, mb2{};
     uint32_t msum1 = 0u, msum2 = 0u;
     uint8_t midx = 0u, mfilled = 0u;
-    int32_t bl1_q4 = static_cast<int32_t>(HP_NOMINAL_BASELINE_CNT) << 4;
-    int32_t bl2_q4 = static_cast<int32_t>(HP_NOMINAL_BASELINE_CNT) << 4;
-    int32_t mad1_q4 = 32;
+    int32_t bl1_q16 = static_cast<int32_t>(HP_NOMINAL_BASELINE_CNT) << 16;
+    int32_t bl2_q16 = static_cast<int32_t>(HP_NOMINAL_BASELINE_CNT) << 16;
+    int32_t mad1_q16 = 2 << 16; // ~2.0 counts initial MAD
     uint32_t idle_samples = 0u;
     uint8_t state = 0u;
     uint16_t end_hold = 0u;
@@ -224,11 +265,11 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             }
 
             if (i == 0u) {
-                bl1_q4 = static_cast<int32_t>(r1) << 4;
-                bl2_q4 = static_cast<int32_t>(r2) << 4;
+                bl1_q16 = static_cast<int32_t>(r1) << 16;
+                bl2_q16 = static_cast<int32_t>(r2) << 16;
             }
-            int32_t bl1 = bl1_q4 >> 4;
-            int32_t bl2 = bl2_q4 >> 4;
+            int32_t bl1 = bl1_q16 >> 16;
+            int32_t bl2 = bl2_q16 >> 16;
             int32_t d1 = static_cast<int32_t>(y1) - bl1;
             int32_t d2 = static_cast<int32_t>(y2) - bl2;
             uint16_t rel1 = d1 > 0 ? static_cast<uint16_t>(d1) : 0u;
@@ -238,10 +279,10 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                 out.cycles.l1_idle_samples++;
                 out.cycles.l1_total_cycles += CycleCostParams::kL1IdleBaseline;
                 if (idle_samples < 128u) {
-                    bl1_q4 += ((static_cast<int32_t>(y1) << 4) - bl1_q4) >> 3;
-                    bl2_q4 += ((static_cast<int32_t>(y2) << 4) - bl2_q4) >> 3;
+                    bl1_q16 += ((static_cast<int32_t>(y1) << 16) - bl1_q16) >> 3;
+                    bl2_q16 += ((static_cast<int32_t>(y2) << 16) - bl2_q16) >> 3;
                     int32_t ad = d1 < 0 ? -d1 : d1;
-                    mad1_q4 += ((ad << 4) - mad1_q4) >> 4;
+                    mad1_q16 += ((ad << 16) - mad1_q16) >> 4;
                     idle_samples++;
                     continue;
                 }
@@ -266,13 +307,16 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                     lmax = rel1;
                     lmin = rel1;
                 } else {
-                    bl1_q4 += ((static_cast<int32_t>(y1) << 4) - bl1_q4) >> 8;
-                    bl2_q4 += ((static_cast<int32_t>(y2) << 4) - bl2_q4) >> 8;
+                    bl1_q16 += ((static_cast<int32_t>(y1) << 16) - bl1_q16) >> 8;
+                    /* Only track Ch2 baseline while Ch2 itself is idle (prevents ch1_fault false drift2). */
+                    if (rel2 < thr_hi) {
+                        bl2_q16 += ((static_cast<int32_t>(y2) << 16) - bl2_q16) >> 8;
+                    }
                     if ((idle_samples & 7u) == 0u) {
                         out.cycles.l1_total_cycles += CycleCostParams::kL1IdleMadUpdate;
                         int32_t ad = d1 < 0 ? -d1 : d1;
-                        mad1_q4 += ((ad << 4) - mad1_q4) >> 6;
-                        int32_t est_hi = (6 * mad1_q4) >> 4;
+                        mad1_q16 += ((ad << 16) - mad1_q16) >> 6;
+                        int32_t est_hi = (6 * (mad1_q16 >> 12)) >> 4;
                         if (est_hi < static_cast<int32_t>(thr_hi_min_)) est_hi = static_cast<int32_t>(thr_hi_min_);
                         if (est_hi > 160) est_hi = 160;
                         thr_hi = static_cast<uint16_t>(est_hi);
@@ -348,10 +392,18 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
         if (chunk >= 64u) {
             if (max1 == min1 || min1 >= sat_level_ || max1 == 0u) health_flags |= kFlgFault1;
             if (max2 == min2 || min2 >= sat_level_ || max2 == 0u) health_flags |= kFlgFault2;
-            int32_t bl1_cur = bl1_q4 >> 4;
-            int32_t bl2_cur = bl2_q4 >> 4;
-            if (bl1_cur < 128 || bl1_cur > 512) health_flags |= kFlgDrift1;
-            if (bl2_cur < 128 || bl2_cur > 512) health_flags |= kFlgDrift2;
+            int32_t bl1_cur = bl1_q16 >> 16;
+            int32_t bl2_cur = bl2_q16 >> 16;
+            if ((health_flags & kFlgFault1) != 0u) {
+                health_flags &= ~kFlgDrift1;
+            } else if (bl1_cur < 128 || bl1_cur > 512) {
+                health_flags |= kFlgDrift1;
+            }
+            if ((health_flags & kFlgFault2) != 0u) {
+                health_flags &= ~kFlgDrift2;
+            } else if (bl2_cur < 128 || bl2_cur > 512) {
+                health_flags |= kFlgDrift2;
+            }
             if (sat1_h >= 4u && (health_flags & kFlgFault1) == 0u) health_flags |= kFlgSat1;
             if (sat2_h >= 4u && (health_flags & kFlgFault2) == 0u) health_flags |= kFlgSat2;
         }
@@ -368,7 +420,16 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
     uint32_t weff_ema_n = 0u;
     uint32_t rbc_like_seen = 0u;
     uint32_t ch2_zero_seen = 0u;
-    uint32_t flags = health_flags;
+    bool ch2_fault_latched = ((health_flags & kFlgFault2) != 0u);
+    uint32_t flags = health_flags | (calibrated_ ? kFlgCalibrated : 0u);
+
+    // 10 ms (50,000-sample) clog window rate tracking (matches layer2_classify.c)
+    uint32_t cur_win_idx = 0u;
+    uint32_t cur_win_events = 0u;
+    uint32_t win_cnt_0 = 0u;
+    uint32_t win_cnt_last = 0u;
+    bool has_win_0 = false;
+    bool has_win_last = false;
 
     auto add_rbc_hist = [&](int32_t vol_q16) {
         int32_t bin = (vol_q16 / 65536) >> 1;
@@ -384,9 +445,10 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
     out.events.reserve(raw_events.size());
     for (const auto& ev : raw_events) {
         uint32_t cyc = CycleCostParams::kL2Dequeue + CycleCostParams::kL2FeatureScale +
-                       CycleCostParams::kL2Ch2HealthAndEma + CycleCostParams::kL2TreeGates;
+                       CycleCostParams::kL2Ch2HealthAndEma + CycleCostParams::kL2ClogWindowUpdate +
+                       CycleCostParams::kL2TreeGates;
         uint32_t sp = (ev.flags & kEvfSubpeakMask) >> kEvfSubpeakShift;
-        int32_t h_fl = qmul(qint(static_cast<int32_t>(ev.peak1)), HP_INV_GAIN_FL_PER_CNT_Q16);
+        int32_t h_fl = qmul(qint(static_cast<int32_t>(ev.peak1)), inv_gain_q16_);
         int32_t w_us = qmul(qint(static_cast<int32_t>(ev.width)), HP_DT_US_Q16);
         int32_t weff = ev.peak1 > 0u ? qmul(qratio(ev.auc1, ev.peak1), HP_DT_US_Q16) : 0;
         int32_t ff = (ev.peak1 > 0u && ev.width > 0u) ? qratio(ev.auc1, static_cast<uint32_t>(ev.peak1) * ev.width) : 0;
@@ -400,13 +462,42 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             if (ev.valley < minp) dip = qratio(minp - ev.valley, minp);
         }
 
+        // Track 10 ms event-rate windows for progressive clog rate-drop detection.
+        uint32_t widx = ev.ts_start / kClogWinSamples;
+        if (widx == cur_win_idx) {
+            cur_win_events++;
+        } else {
+            if (!has_win_0) {
+                if (cur_win_events > 0u) {
+                    win_cnt_0 = cur_win_events;
+                    has_win_0 = true;
+                }
+            } else {
+                win_cnt_last = cur_win_events;
+                has_win_last = true;
+            }
+            if (widx > cur_win_idx + 1u && has_win_0) {
+                win_cnt_last = 0u;
+                has_win_last = true;
+            }
+            cur_win_idx = widx;
+            cur_win_events = 1u;
+        }
+
         out.total_events++;
         if (h_fl >= HP_THR_RBC_LOWER_VOL_Q16 && h_fl < HP_THR_COINC_VOL_Q16) {
             rbc_like_seen++;
             if (ev.auc2 < static_cast<uint32_t>(ev.width) * 3u) ch2_zero_seen++;
         }
+        if (rbc_like_seen >= 16u && ch2_zero_seen * 2u >= rbc_like_seen) {
+            ch2_fault_latched = true;
+            flags |= kFlgFault2;
+        }
+        bool ch2_fault = ((health_flags & kFlgFault2) != 0u) || ch2_fault_latched;
+
+        // Allow weff_ema update even when CH2_FAULT is active (enables compound_ch2fault_macro_clog).
         if (sp <= 1u && h_fl >= HP_THR_RBC_LOWER_VOL_Q16 && h_fl < HP_THR_COINC_VOL_Q16 &&
-            (ev.flags & kEvfSatCh1) == 0u && sr >= HP_THR_RBC_MIN_SRATIO_Q16) {
+            (ev.flags & kEvfSatCh1) == 0u && (ch2_fault || sr >= HP_THR_RBC_MIN_SRATIO_Q16)) {
             if (weff_ema_n == 0u) weff_ema = weff;
             else if (weff_ema_n < 16u) weff_ema = qadd(weff_ema, (weff - weff_ema) >> 2);
             else weff_ema = qadd(weff_ema, (weff - weff_ema) >> 4);
@@ -433,8 +524,7 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             } else {
                 cls = kClsCoinc; conf = 190u; fmask = kFeatVol; out.coincident_count++; pushed = true;
             }
-        } else if (h_fl >= HP_THR_BUBBLE_VOL_Q16 && sr < HP_THR_BUBBLE_SRATIO_Q16 &&
-                   (health_flags & kFlgFault2) == 0u) {
+        } else if (h_fl >= HP_THR_BUBBLE_VOL_Q16 && sr < HP_THR_BUBBLE_SRATIO_Q16 && !ch2_fault) {
             cls = kClsBubble; conf = 242u;
             fmask = static_cast<uint16_t>(kFeatVol | kFeatSratio | ((ev.flags & kEvfSatCh1) ? kFeatSat : 0u));
             out.bubble_count++; flags |= kFlgBubble; pushed = true;
@@ -442,23 +532,37 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             cls = kClsSat; conf = 245u; fmask = kFeatSat; out.sat_count++; pushed = true;
         } else if (h_fl < HP_THR_NOISE_VOL_Q16 || w_us < HP_THR_MIN_WIDTH_US_Q16) {
             cls = kClsNoise; conf = 225u; fmask = kFeatVol | kFeatWeff; out.noise_count++; pushed = true;
-        } else if (sp >= 2u && dip >= HP_THR_OFFAXIS_DIP_Q16 && sym >= HP_THR_OFFAXIS_SYM_Q16 &&
-                   weff >= HP_THR_OFFAXIS_WEFF_Q16 && h_fl < HP_THR_COINC_VOL_Q16) {
+        } else if (sp >= 2u && dip >= HP_THR_OFFAXIS_DIP_Q16 && dip <= kOffAxisDipMaxQ16 &&
+                   sym >= HP_THR_OFFAXIS_SYM_Q16 &&
+                   weff >= HP_THR_OFFAXIS_WEFF_Q16 && weff <= kOffAxisMaxWeffQ16 &&
+                   w_us <= kOffAxisMaxWidthQ16 &&
+                   h_fl < HP_THR_COINC_VOL_Q16) {
             cls = kClsOffAxis; conf = 232u; fmask = kFeatSubpeak | kFeatDip | kFeatWeff;
             out.off_axis_count++; pushed = true;
         } else {
             int32_t weff_thr = HP_THR_COINC_WEFF_US_Q16;
             if (weff_ema_n >= 4u) {
-                int32_t ad = qadd(weff_ema, qint(3));
-                if (ad > weff_thr) weff_thr = ad;
+                if (weff_ema >= kWeffClogPivotQ16) {
+                    int32_t ad = qadd(weff_ema, kWeffAdaptHiDelQ16);
+                    if (ad > weff_thr) weff_thr = ad;
+                } else {
+                    int32_t ad = qadd(weff_ema, kWeffAdaptDeltaQ16);
+                    if (ad < kWeffAdaptLoQ16) ad = kWeffAdaptLoQ16;
+                    if (ad < weff_thr) weff_thr = ad;
+                }
             }
-            if (h_fl >= HP_THR_COINC_VOL_Q16 || weff >= weff_thr || (sp >= 2u && dip >= 6554)) {
+            bool flat_top_coinc = (weff_ema < kWeffClogPivotQ16 && h_fl >= qint(120) && ff >= kFlatTopFfMinQ16);
+            if (h_fl >= HP_THR_COINC_VOL_Q16 || weff >= weff_thr || flat_top_coinc ||
+                (sp >= 2u && dip >= 6554)) {
                 cls = kClsCoinc; conf = 228u;
-                fmask = static_cast<uint16_t>(kFeatWeff | (h_fl >= HP_THR_COINC_VOL_Q16 ? kFeatVol : 0u) |
-                                              (sp >= 2u ? kFeatSubpeak : 0u));
+                fmask = static_cast<uint16_t>(
+                    kFeatWeff |
+                    ((h_fl >= HP_THR_COINC_VOL_Q16 || flat_top_coinc) ? kFeatVol : 0u) |
+                    (flat_top_coinc ? kFeatFf : 0u) |
+                    (sp >= 2u ? kFeatSubpeak : 0u));
                 out.coincident_count++; pushed = true;
             } else if (h_fl < HP_THR_PLT_UPPER_VOL_Q16) {
-                if ((health_flags & kFlgFault2) != 0u) {
+                if (ch2_fault) {
                     cls = kClsPlt; conf = 185u; fmask = kFeatVol | kFeatFault;
                     out.plt_count++; add_plt_hist(h_fl); pushed = true;
                     cyc += CycleCostParams::kL2HistogramUpdate;
@@ -471,7 +575,7 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                     out.unknown_count++; pushed = true;
                 }
             } else if (h_fl >= HP_THR_RBC_LOWER_VOL_Q16) {
-                if ((health_flags & kFlgFault2) != 0u) {
+                if (ch2_fault) {
                     cls = kClsRbc; conf = 195u; fmask = kFeatVol | kFeatFault;
                     out.rbc_count++; add_rbc_hist(h_fl); pushed = true;
                     cyc += CycleCostParams::kL2HistogramUpdate;
@@ -484,7 +588,7 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                     out.unknown_count++; pushed = true;
                 }
             } else {
-                if ((health_flags & kFlgFault2) != 0u) {
+                if (ch2_fault) {
                     cls = kClsUnknown; conf = 64u; fmask = kFeatVol | kFeatFault | kFeatMarginLow;
                     out.unknown_count++; pushed = true;
                 } else {
@@ -518,13 +622,21 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
     }
 
     // Finalize snapshot indices & flags
-    if (rbc_like_seen >= 16u && ch2_zero_seen * 2u >= rbc_like_seen) flags |= kFlgFault2;
+    if (ch2_fault_latched || (rbc_like_seen >= 16u && ch2_zero_seen * 2u >= rbc_like_seen)) {
+        ch2_fault_latched = true;
+        flags |= kFlgFault2;
+    }
     out.weff_ema_us_q16 = weff_ema;
     out.rbc_count_corrected = out.rbc_count;
     out.plt_count_corrected = out.plt_count;
+    out.rbc_hist = rbc_hist;
+    out.plt_hist = plt_hist;
 
     uint32_t obs_events = out.rbc_count + out.plt_count + out.coincident_count;
     if ((flags & kFlgFault1) == 0u) {
+        uint32_t obs_rate_hz = (n_total > 0u)
+            ? static_cast<uint32_t>((static_cast<uint64_t>(out.total_events) * 5000000ULL) / n_total)
+            : 0u;
         uint64_t sum_v = 0ULL;
         uint32_t tot_r = 0u;
         for (uint32_t i = 0u; i < kRbcBins; ++i) {
@@ -559,38 +671,55 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             if (out.rdw_pct_q16 > HP_THR_ANISO_RDW_Q16) flags |= kFlgAniso;
         }
         if (weff_ema_n >= 8u && n_total > 0u) {
-            uint32_t obs_rate_hz = static_cast<uint32_t>((static_cast<uint64_t>(out.total_events) * 5000000ULL) / n_total);
-            bool rate_dropped = (obs_rate_hz < 4500u);
+            uint32_t w0 = win_cnt_0;
+            uint32_t wl = win_cnt_last;
+            bool hw0 = has_win_0;
+            bool hwl = has_win_last;
+            if (hw0 && cur_win_idx >= 1u && n_total >= cur_win_idx * kClogWinSamples + 45000u) {
+                wl = cur_win_events;
+                hwl = true;
+            }
+            bool rate_drop_rel = (hw0 && hwl && w0 >= 12u && (wl * 4u <= w0 * 3u));
+            bool rate_dropped = rate_drop_rel || (obs_rate_hz < 4500u && weff_ema >= HP_THR_CLOG_WEFF_US_Q16);
             if ((weff_ema >= HP_THR_CLOG_WEFF_US_Q16 && rate_dropped) ||
                 (weff_ema >= HP_THR_CLOG_WEFF_HARD_Q16)) {
                 flags |= kFlgClog;
             }
         }
 
-        if (n_total > 0u && obs_events > 0u) {
-            uint64_t x_num = static_cast<uint64_t>(obs_events) * 50ULL;
-            int32_t x_q16 = static_cast<int32_t>((x_num << 16) / n_total);
-            int32_t u_q16 = poisson_lut_lookup(x_q16);
-            if (u_q16 > x_q16 && u_q16 > 0) {
-                out.coinc_loss_pct_q16 = qmul(qdiv(u_q16 - x_q16, u_q16), qint(100));
-                if (x_q16 > 0) {
-                    uint64_t cf = (static_cast<uint64_t>(u_q16) << 16) / static_cast<uint64_t>(x_q16);
-                    out.rbc_count_corrected = static_cast<uint32_t>((static_cast<uint64_t>(out.rbc_count) * cf) >> 16);
-                    out.plt_count_corrected = static_cast<uint32_t>((static_cast<uint64_t>(out.plt_count) * cf) >> 16);
+        bool sat_corrupted_conc = ((flags & (kFlgSat1 | kFlgSat2)) != 0u) &&
+                                  (out.sat_count * 4u >= out.total_events) &&
+                                  (obs_rate_hz < 12000u);
+        if (!sat_corrupted_conc) {
+            if (n_total > 0u && obs_events > 0u) {
+                uint64_t x_num = static_cast<uint64_t>(obs_events) * 50ULL;
+                int32_t x_q16 = static_cast<int32_t>((x_num << 16) / n_total);
+                int32_t u_q16 = poisson_lut_lookup(x_q16);
+                if (u_q16 > x_q16 && u_q16 > 0) {
+                    out.coinc_loss_pct_q16 = qmul(qdiv(u_q16 - x_q16, u_q16), qint(100));
+                    if (x_q16 > 0) {
+                        uint64_t cf = (static_cast<uint64_t>(u_q16) << 16) / static_cast<uint64_t>(x_q16);
+                        out.rbc_count_corrected = static_cast<uint32_t>((static_cast<uint64_t>(out.rbc_count) * cf) >> 16);
+                        out.plt_count_corrected = static_cast<uint32_t>((static_cast<uint64_t>(out.plt_count) * cf) >> 16);
+                    }
                 }
+                if (x_q16 >= HP_THR_POISSON_FOLD_Q16) flags |= (kFlgHighConc | kFlgAutoDilute);
             }
-            if (x_q16 >= HP_THR_POISSON_FOLD_Q16) flags |= (kFlgHighConc | kFlgAutoDilute);
+            if (obs_events > 0u && out.coincident_count > 0u) {
+                int32_t obs_loss = qmul(qratio(out.coincident_count, obs_events), qint(100));
+                if (obs_loss > out.coinc_loss_pct_q16) out.coinc_loss_pct_q16 = obs_loss;
+            }
+            if (out.coinc_loss_pct_q16 >= HP_THR_AUTO_DILUTE_PCT_Q16) {
+                flags |= (kFlgHighConc | kFlgAutoDilute);
+            }
         }
-        if (obs_events > 0u && out.coincident_count > 0u) {
-            int32_t obs_loss = qmul(qratio(out.coincident_count, obs_events), qint(100));
-            if (obs_loss > out.coinc_loss_pct_q16) out.coinc_loss_pct_q16 = obs_loss;
-        }
-        if (out.coinc_loss_pct_q16 >= HP_THR_AUTO_DILUTE_PCT_Q16) flags |= (kFlgHighConc | kFlgAutoDilute);
     } else {
         out.rbc_count = 0u;
         out.plt_count = 0u;
         out.rbc_count_corrected = 0u;
         out.plt_count_corrected = 0u;
+        out.rbc_hist.fill(0u);
+        out.plt_hist.fill(0u);
     }
 
     if (out.bubble_count > 0u) flags |= kFlgBubble;

@@ -1,9 +1,21 @@
 #!/usr/bin/env python3
-"""3-way bit-exact parity check: Host C == C++ Model == ARM Cortex-M4 QEMU (mps2-an386).
+"""3-way bit-exact parity, telemetry integrity, FreeRTOS stress, and QEMU instruction-count suite.
 
-Generates a single shared dual-channel stream (10 x 512 = 5,120 sample pairs = 20 KB Flash),
-runs it through Host C, C++ behavioural model, and bare-metal FreeRTOS on QEMU, and
-asserts identical counts, indices, flags, and zero L1 drops across all three.
+Checks:
+  1. Host C == C++ Model == ARM Cortex-M4 QEMU (mps2-an386) across all summary & index fields
+  2. Binary CRC-16/CCITT frame stream emitted by QEMU (HPF:<hex>):
+       - CRC-16/CCITT-FALSE & monotonic seq_no on every frame
+       - HP_MSG_HISTOGRAM reconstruction (128-bin RBC + 64-bin PLT) bit-exact vs Host C JSON
+       - HP_MSG_SUMMARY matches ASCII summary & Host C JSON
+       - HP_MSG_LOG_DIGEST rolling FNV-1a 32-bit digest matches exact recomputed wire bytes
+  3. Boot BIST (bist_ok == 1), NVIC IRQ0 FromISR wakeup, and low-power WFI idle hook (idle_wfi > 0)
+  4. Real preemptive FreeRTOS stall & burst stress tests:
+       - HP_TEST_STALL_L2 (shared parity stream): l1_drop == 0, max_ring_depth > 1, exact parity
+       - HP_TEST_STALL_L3 (shared parity stream): l1_drop == 0, l3_peak_flagged > 0, exact parity
+       - HP_TEST_STALL_L3 (overflow stream): l1_drop == 0, l2_telem_drop > 0, HP_FLG_L3_DROP set
+       - HP_TEST_BURST (100 halves x 3 dense pulses ≈ 29.3k ev/s): l1_drop == 0
+  5. Real QEMU instruction counting (-d in_asm,exec,nochain) for layer2_classify_event
+     and layer1_process_half
 """
 
 from __future__ import annotations
@@ -13,10 +25,76 @@ import json
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
+import tempfile
 
 SAMPLE_PAIRS = 10 * 512  # 10 DMA half-buffers (5,120 pairs = 20 KB .rodata Flash, 0 extra SRAM)
+
+HP_FRAME_SYNC0 = 0xA5
+HP_FRAME_SYNC1 = 0x5A
+HP_PROTO_VERSION = 0x01
+HP_MSG_SUMMARY = 0x01
+HP_MSG_FLAGGED = 0x02
+HP_MSG_HISTOGRAM = 0x03
+HP_MSG_LOG_DIGEST = 0x04
+HP_HIST_KIND_RBC = 0
+HP_HIST_KIND_PLT = 1
+HP_RBC_HIST_BINS = 128
+HP_PLT_HIST_BINS = 64
+HP_FLG_L3_DROP = 1 << 15
+HP_FNV1A_INIT = 2166136261
+HP_FNV1A_PRIME = 16777619
+
+STATS_FMT = "<12I5i7IiI"
+STATS_FIELDS = (
+    "rbc_count",
+    "plt_count",
+    "rbc_count_corrected",
+    "plt_count_corrected",
+    "coincident_count",
+    "off_axis_count",
+    "unknown_count",
+    "noise_count",
+    "sat_count",
+    "bubble_count",
+    "total_events",
+    "active_flags",
+    "mcv_fl_q16",
+    "rdw_pct_q16",
+    "mpv_fl_q16",
+    "coinc_loss_pct_q16",
+    "weff_ema_us_q16",
+    "l1_drop_cnt",
+    "l1_overrun_cnt",
+    "l2_telem_drop_cnt",
+    "samples_processed",
+    "max_classify_cycles",
+    "sum_classify_cycles",
+    "classify_calls",
+    "inv_gain_fl_per_cnt_q16",
+    "log_digest",
+)
+
+FT_DIR = "third_party/FreeRTOS-Kernel"
+TARGET_SRCS = [
+    "firmware/common/q16.c",
+    "firmware/common/protocol.c",
+    "firmware/common/layer1_capture.c",
+    "firmware/common/layer2_classify.c",
+    "firmware/common/layer3_telemetry.c",
+    "firmware/common/selftest.c",
+    "firmware/target_mps2_an386/startup_mps2.c",
+    "firmware/target_mps2_an386/freertos_hooks.c",
+    "firmware/target_mps2_an386/uart_cmsdk.c",
+    "firmware/target_mps2_an386/libc_min.c",
+    "firmware/target_mps2_an386/main_target.c",
+    f"{FT_DIR}/list.c",
+    f"{FT_DIR}/queue.c",
+    f"{FT_DIR}/tasks.c",
+    f"{FT_DIR}/portable/GCC/ARM_CM3/port.c",
+]
 
 
 def clamp_adc(v: int) -> int:
@@ -90,18 +168,367 @@ def write_header_and_bin(samples: array.array, bin_path: str, hdr_path: str) -> 
         f"static const AdcSamplePair HP_DEMO_STREAM[{SAMPLE_PAIRS}] = {{",
     ]
     for i in range(0, SAMPLE_PAIRS, 8):
-        chunk = ", ".join(f"{{{samples[2*j]}u,{samples[2*j+1]}u}}" for j in range(i, min(i + 8, SAMPLE_PAIRS)))
+        chunk = ", ".join(
+            f"{{{samples[2*j]}u,{samples[2*j+1]}u}}" for j in range(i, min(i + 8, SAMPLE_PAIRS))
+        )
         lines.append(f"    {chunk},")
     lines.extend(["};", "#endif", ""])
     with open(hdr_path, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
 
-def parse_qemu_kv(text: str) -> dict:
-    kv = {}
-    for m in re.finditer(r"([a-z0-9_]+)=(\d+)", text):
+def crc16_ccitt(data: bytes) -> int:
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return crc
+
+
+def fnv1a_update(h: int, data: bytes) -> int:
+    for byte in data:
+        h ^= byte
+        h = (h * HP_FNV1A_PRIME) & 0xFFFFFFFF
+    return h
+
+
+def parse_qemu_kv(text: str) -> dict[str, int]:
+    kv: dict[str, int] = {}
+    for m in re.finditer(r"([a-z0-9_]+)=(-?\d+)", text):
         kv[m.group(1)] = int(m.group(2))
     return kv
+
+
+def extract_and_verify_frames(stdout_text: str) -> tuple[bool, dict]:
+    """Extract HPF:<hex> wire bytes between HP_FRAMES_BEGIN / HP_FRAMES_END and verify."""
+    lines = stdout_text.splitlines()
+    in_frames = False
+    saw_begin = False
+    saw_end = False
+    raw = bytearray()
+    for line in lines:
+        s = line.strip()
+        if s == "HP_FRAMES_BEGIN":
+            in_frames = True
+            saw_begin = True
+            continue
+        if s == "HP_FRAMES_END":
+            in_frames = False
+            saw_end = True
+            continue
+        if in_frames and s.startswith("HPF:"):
+            raw.extend(bytes.fromhex(s[4:]))
+
+    info: dict = {
+        "frame_count": 0,
+        "flagged_count": 0,
+        "hist_chunks": 0,
+        "summary_frames": 0,
+        "digest_frames": 0,
+        "rbc_hist": [0] * HP_RBC_HIST_BINS,
+        "plt_hist": [0] * HP_PLT_HIST_BINS,
+        "rbc_bins_seen": set(),
+        "plt_bins_seen": set(),
+        "summary": None,
+        "digest": None,
+        "wire_bytes": len(raw),
+    }
+
+    if not (saw_begin and saw_end and len(raw) > 0):
+        print("  FAIL: Missing HP_FRAMES_BEGIN / HP_FRAMES_END or empty frame stream.")
+        return False, info
+
+    ok = True
+    pos = 0
+    expected_seq = 0
+    rolling_fnv = HP_FNV1A_INIT
+    last_seq = 0
+    frames_before_digest = 0
+    digest_checked = False
+
+    while pos < len(raw):
+        if pos + 10 > len(raw):
+            print(f"  FAIL: Truncated frame header at offset {pos}.")
+            ok = False
+            break
+        if raw[pos] != HP_FRAME_SYNC0 or raw[pos + 1] != HP_FRAME_SYNC1:
+            print(f"  FAIL: Bad sync bytes at offset {pos}: {raw[pos]:02X} {raw[pos+1]:02X}")
+            ok = False
+            break
+        ver, msg_type, seq_no, plen = struct.unpack_from("<BBHH", raw, pos + 2)
+        total = 8 + plen + 2
+        if pos + total > len(raw):
+            print(f"  FAIL: Truncated frame payload at offset {pos} (need {total}).")
+            ok = False
+            break
+        wire = bytes(raw[pos : pos + total])
+        crc_got = struct.unpack_from("<H", wire, 8 + plen)[0]
+        crc_exp = crc16_ccitt(wire[2 : 8 + plen])
+        if ver != HP_PROTO_VERSION:
+            print(f"  FAIL: Bad protocol version {ver} in seq={seq_no}.")
+            ok = False
+        if crc_got != crc_exp:
+            print(f"  FAIL: CRC-16 mismatch in seq={seq_no} (got=0x{crc_got:04X}, exp=0x{crc_exp:04X}).")
+            ok = False
+        if seq_no != (expected_seq & 0xFFFF):
+            print(f"  FAIL: Non-monotonic seq_no (got={seq_no}, exp={expected_seq & 0xFFFF}).")
+            ok = False
+        expected_seq += 1
+        last_seq = seq_no
+
+        payload = wire[8 : 8 + plen]
+        if msg_type == HP_MSG_FLAGGED:
+            if plen != 24:
+                print(f"  FAIL: Bad FLAGGED payload length {plen} (expected 24).")
+                ok = False
+            info["flagged_count"] += 1
+        elif msg_type == HP_MSG_HISTOGRAM:
+            if plen != 132:
+                print(f"  FAIL: Bad HISTOGRAM payload length {plen} (expected 132).")
+                ok = False
+            else:
+                kind, bin_off, bin_cnt, total_bins = struct.unpack_from("<BBBB", payload, 0)
+                bins = struct.unpack_from("<32I", payload, 4)
+                if kind == HP_HIST_KIND_RBC and total_bins == HP_RBC_HIST_BINS:
+                    for i in range(bin_cnt):
+                        info["rbc_hist"][bin_off + i] = bins[i]
+                        info["rbc_bins_seen"].add(bin_off + i)
+                elif kind == HP_HIST_KIND_PLT and total_bins == HP_PLT_HIST_BINS:
+                    for i in range(bin_cnt):
+                        info["plt_hist"][bin_off + i] = bins[i]
+                        info["plt_bins_seen"].add(bin_off + i)
+                else:
+                    print(f"  FAIL: Invalid HISTOGRAM chunk kind={kind} total_bins={total_bins}.")
+                    ok = False
+                info["hist_chunks"] += 1
+        elif msg_type == HP_MSG_SUMMARY:
+            if plen != struct.calcsize(STATS_FMT):
+                print(f"  FAIL: Bad SUMMARY payload length {plen} (expected {struct.calcsize(STATS_FMT)}).")
+                ok = False
+            else:
+                vals = struct.unpack(STATS_FMT, payload)
+                info["summary"] = dict(zip(STATS_FIELDS, vals))
+                info["summary_frames"] += 1
+        elif msg_type == HP_MSG_LOG_DIGEST:
+            if plen != 12:
+                print(f"  FAIL: Bad LOG_DIGEST payload length {plen} (expected 12).")
+                ok = False
+            else:
+                f_cnt, r_fnv, d_last_seq, _reserved = struct.unpack("<IIHH", payload)
+                info["digest"] = {
+                    "frame_count": f_cnt,
+                    "rolling_fnv1a": r_fnv,
+                    "last_seq_no": d_last_seq,
+                }
+                # Check rolling digest over exact wire bytes preceding this LOG_DIGEST frame.
+                if r_fnv != rolling_fnv or f_cnt != frames_before_digest:
+                    print(
+                        f"  FAIL: LOG_DIGEST mismatch: got(cnt={f_cnt}, fnv=0x{r_fnv:08X}, last_seq={d_last_seq}) "
+                        f"vs exp(cnt={frames_before_digest}, fnv=0x{rolling_fnv:08X}, last_seq={(seq_no - 1) & 0xFFFF})"
+                    )
+                    ok = False
+                else:
+                    digest_checked = True
+                info["digest_frames"] += 1
+        else:
+            print(f"  FAIL: Unknown msg_type=0x{msg_type:02X} in seq={seq_no}.")
+            ok = False
+
+        if msg_type != HP_MSG_LOG_DIGEST:
+            rolling_fnv = fnv1a_update(rolling_fnv, wire)
+            frames_before_digest += 1
+        info["frame_count"] += 1
+        pos += total
+
+    if info["hist_chunks"] != 6 or len(info["rbc_bins_seen"]) != HP_RBC_HIST_BINS or len(info["plt_bins_seen"]) != HP_PLT_HIST_BINS:
+        print(
+            f"  FAIL: Incomplete histogram chunks (chunks={info['hist_chunks']}, "
+            f"rbc_bins={len(info['rbc_bins_seen'])}, plt_bins={len(info['plt_bins_seen'])})."
+        )
+        ok = False
+    if info["summary_frames"] != 1:
+        print(f"  FAIL: Expected 1 SUMMARY frame, got {info['summary_frames']}.")
+        ok = False
+    if info["digest_frames"] != 1 or not digest_checked:
+        print(f"  FAIL: LOG_DIGEST missing or invalid (count={info['digest_frames']}).")
+        ok = False
+
+    if ok:
+        print(
+            f"  PASS: {info['frame_count']} frames ({info['wire_bytes']} B) verified "
+            f"(CRC-16/CCITT + seq_no 0..{last_seq} + FNV-1a=0x{rolling_fnv:08X}; "
+            f"flagged={info['flagged_count']}, hist_chunks={info['hist_chunks']}, "
+            f"summary={info['summary_frames']}, digest={info['digest_frames']})."
+        )
+    return ok, info
+
+
+def compile_target_elf(elf_path: str, extra_defs: list[str]) -> None:
+    cmd_cc = [
+        "arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=soft",
+        "-ffreestanding", "-fno-builtin", "-fdata-sections", "-ffunction-sections",
+        "-fno-common", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
+        "-std=c11", "-Wfloat-conversion", "-Wdouble-promotion", "-Wstrict-prototypes",
+        *extra_defs,
+        "-Ibuild", "-Ifirmware/common", "-Ifirmware/target_mps2_an386",
+        f"-I{FT_DIR}/include", f"-I{FT_DIR}/portable/GCC/ARM_CM3",
+        "-nostdlib", "-nostartfiles", "-T", "firmware/target_mps2_an386/mps2_an386.ld",
+        "-Wl,--gc-sections", "-o", elf_path, *TARGET_SRCS, "-lgcc",
+    ]
+    subprocess.run(cmd_cc, check=True)
+
+
+def run_qemu_elf(elf_path: str, timeout_s: int = 20, extra_args: list[str] | None = None) -> str:
+    fd, uart_path = tempfile.mkstemp(prefix="hp_qemu_uart_", suffix=".txt")
+    os.close(fd)
+    try:
+        cmd = [
+            "timeout", str(timeout_s), "qemu-system-arm",
+            "-machine", "mps2-an386", "-cpu", "cortex-m4",
+            "-nographic", "-monitor", "none", "-serial", f"file:{uart_path}",
+            "-icount", "shift=0,align=off,sleep=off",
+            "-kernel", elf_path, "-semihosting-config", "enable=on,target=native",
+        ]
+        if extra_args:
+            cmd.extend(extra_args)
+        subprocess.run(cmd, capture_output=True, text=True, check=True)
+        with open(uart_path, "r", encoding="utf-8", errors="replace") as f:
+            return f.read()
+    finally:
+        if os.path.exists(uart_path):
+            os.remove(uart_path)
+
+
+def count_qemu_instructions(
+    elf_path: str, total_events: int, samples_processed: int
+) -> tuple[dict[str, int], bool]:
+    """Run QEMU with -d in_asm,exec,nochain and count executed Thumb-2 instructions
+    falling within layer2_classify_event and layer1_process_half address ranges."""
+    nm_out = subprocess.run(
+        ["arm-none-eabi-nm", "-S", elf_path], capture_output=True, text=True, check=True
+    ).stdout
+    ranges: dict[str, tuple[int, int]] = {}
+    for line in nm_out.splitlines():
+        parts = line.split()
+        if len(parts) == 4 and parts[3] in ("layer2_classify_event", "layer1_process_half"):
+            start = int(parts[0], 16)
+            size = int(parts[1], 16)
+            ranges[parts[3]] = (start, start + size)
+
+    trace_path = os.path.join("build", "qemu_trace.log")
+    if os.path.exists(trace_path):
+        os.remove(trace_path)
+
+    insns_by_fn = {fn: 0 for fn in ranges}
+    dfilter = ",".join(f"0x{s_addr:x}..0x{e_addr - 1:x}" for s_addr, e_addr in ranges.values())
+    try:
+        run_qemu_elf(
+            elf_path,
+            timeout_s=45,
+            extra_args=["-d", "in_asm,exec,nochain", "-dfilter", dfilter, "-D", trace_path],
+        )
+        tb_counts: dict[int, dict[str, int]] = {}
+        in_asm_block = False
+        cur_tb_pc: int | None = None
+        cur_fn_hits: dict[str, int] = {}
+
+        asm_re = re.compile(r"^0x([0-9a-f]+):\s+[0-9a-f]{4}(?:\s+[0-9a-f]{4})?\s+")
+        trace_re = re.compile(r"^Trace\s+\d+:\s+0x[0-9a-f]+\s+\[[0-9a-f]+/([0-9a-f]+)/")
+
+        with open(trace_path, "r", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("IN:"):
+                    if cur_tb_pc is not None and cur_fn_hits:
+                        tb_counts[cur_tb_pc] = cur_fn_hits
+                    in_asm_block = True
+                    cur_tb_pc = None
+                    cur_fn_hits = {}
+                    continue
+                if in_asm_block:
+                    am = asm_re.match(line)
+                    if am:
+                        addr = int(am.group(1), 16)
+                        if cur_tb_pc is None:
+                            cur_tb_pc = addr
+                        for fn, (s_addr, e_addr) in ranges.items():
+                            if s_addr <= addr < e_addr:
+                                cur_fn_hits[fn] = cur_fn_hits.get(fn, 0) + 1
+                        continue
+                    if cur_tb_pc is not None and cur_fn_hits:
+                        tb_counts[cur_tb_pc] = cur_fn_hits
+                    in_asm_block = False
+                    cur_tb_pc = None
+                    cur_fn_hits = {}
+                tm = trace_re.match(line)
+                if tm:
+                    pc = int(tm.group(1), 16)
+                    hits = tb_counts.get(pc)
+                    if hits:
+                        for fn, cnt in hits.items():
+                            insns_by_fn[fn] += cnt
+    finally:
+        if os.path.exists(trace_path):
+            os.remove(trace_path)
+
+    print("\n=== QEMU Executed Instruction Count (-d in_asm,exec,nochain -dfilter) ===")
+    l2_tot = insns_by_fn.get("layer2_classify_event", 0)
+    l1_tot = insns_by_fn.get("layer1_process_half", 0)
+    if total_events > 0:
+        print(
+            f"  layer2_classify_event: total={l2_tot} insns, "
+            f"upper_bound_avg={l2_tot / total_events:.1f} insns/pulse ({total_events} parity pulses; incl. boot BIST calls)"
+        )
+    else:
+        print(f"  layer2_classify_event: total={l2_tot} insns (incl. boot BIST calls)")
+    if samples_processed > 0:
+        print(
+            f"  layer1_process_half:   total={l1_tot} insns, "
+            f"upper_bound_avg={l1_tot / samples_processed:.1f} insns/sample-pair ({samples_processed} parity pairs; incl. boot BIST calls)"
+        )
+    else:
+        print(f"  layer1_process_half:   total={l1_tot} insns (incl. boot BIST calls)")
+    return insns_by_fn, (l2_tot > 0 and l1_tot > 0)
+
+
+def check_three_way(h: dict, m: dict, q: dict[str, int], label: str) -> bool:
+    pairs = [
+        ("samples_processed", "samples"),
+        ("total_events", "total_events"),
+        ("rbc_count", "rbc"),
+        ("plt_count", "plt"),
+        ("rbc_count_corrected", "rbc_corr"),
+        ("plt_count_corrected", "plt_corr"),
+        ("coincident_count", "coinc"),
+        ("off_axis_count", "off_axis"),
+        ("unknown_count", "unknown"),
+        ("noise_count", "noise"),
+        ("sat_count", "sat"),
+        ("bubble_count", "bubble"),
+        ("active_flags", "flags"),
+        ("mcv_fl_q16", "mcv_q16"),
+        ("rdw_pct_q16", "rdw_q16"),
+        ("mpv_fl_q16", "mpv_q16"),
+        ("coinc_loss_pct_q16", "coinc_loss_q16"),
+        ("weff_ema_us_q16", "weff_ema_q16"),
+    ]
+    ok = True
+    print(f"\n=== 3-Way Parity Check: {label} ===")
+    for jk, qk in pairs:
+        hv = h.get(jk)
+        mv = m.get(jk)
+        qv = q.get(qk)
+        match = (hv is not None and mv is not None and qv is not None and hv == mv == qv)
+        print(f"  {jk:<22} host={str(hv):<10} cpp={str(mv):<10} qemu={str(qv):<10} {'OK' if match else 'FAIL'}")
+        if not match:
+            ok = False
+    if q.get("l1_drop", 1) != 0:
+        print(f"  FAIL: QEMU l1_drop={q.get('l1_drop')} != 0")
+        ok = False
+    return ok
 
 
 def main() -> int:
@@ -109,7 +536,11 @@ def main() -> int:
     hdr_path = os.path.join("build", "demo_stream.h")
     host_json = os.path.join("build", "parity_host.json")
     cpp_json = os.path.join("build", "parity_cpp.json")
-    elf_path = os.path.join("build", "hemopulse_mps2_parity.elf")
+    elf_parity = os.path.join("build", "hemopulse_mps2_parity.elf")
+    elf_stall_l2 = os.path.join("build", "hemopulse_mps2_stall_l2.elf")
+    elf_stall_l3_par = os.path.join("build", "hemopulse_mps2_stall_l3_parity.elf")
+    elf_stall_l3_ovf = os.path.join("build", "hemopulse_mps2_stall_l3_ovf.elf")
+    elf_burst = os.path.join("build", "hemopulse_mps2_burst.elf")
 
     samples = build_shared_stream()
     write_header_and_bin(samples, bin_path, hdr_path)
@@ -117,80 +548,152 @@ def main() -> int:
     # 1. Run Host C and C++ Model
     subprocess.run(["build/hemopulse_host", "--in", bin_path, "--out", host_json], check=True)
     subprocess.run(["build/hemopulse_model", "--in", bin_path, "--out", cpp_json], check=True)
-    h = json.load(open(host_json, encoding="utf-8"))
-    m = json.load(open(cpp_json, encoding="utf-8"))
+    with open(host_json, encoding="utf-8") as f:
+        h = json.load(f)
+    with open(cpp_json, encoding="utf-8") as f:
+        m = json.load(f)
 
-    # 2. Build ARM Cortex-M4 parity ELF with shared stream in Flash (0 extra SRAM)
-    ft_dir = "third_party/FreeRTOS-Kernel"
-    srcs = [
-        "firmware/common/q16.c",
-        "firmware/common/protocol.c",
-        "firmware/common/layer1_capture.c",
-        "firmware/common/layer2_classify.c",
-        "firmware/common/layer3_telemetry.c",
-        "firmware/target_mps2_an386/startup_mps2.c",
-        "firmware/target_mps2_an386/freertos_hooks.c",
-        "firmware/target_mps2_an386/uart_cmsdk.c",
-        "firmware/target_mps2_an386/libc_min.c",
-        "firmware/target_mps2_an386/main_target.c",
-        f"{ft_dir}/list.c",
-        f"{ft_dir}/queue.c",
-        f"{ft_dir}/tasks.c",
-        f"{ft_dir}/portable/GCC/ARM_CM3/port.c",
-    ]
-    cmd_cc = [
-        "arm-none-eabi-gcc", "-mcpu=cortex-m4", "-mthumb", "-mfloat-abi=soft",
-        "-ffreestanding", "-fno-builtin", "-fdata-sections", "-ffunction-sections",
-        "-fno-common", "-O2", "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
-        "-std=c11", "-Wfloat-conversion", "-Wdouble-promotion", "-Wstrict-prototypes",
-        "-DHP_USE_SHARED_STREAM", "-Ibuild", "-Ifirmware/common",
-        "-Ifirmware/target_mps2_an386", f"-I{ft_dir}/include",
-        f"-I{ft_dir}/portable/GCC/ARM_CM3",
-        "-nostdlib", "-nostartfiles", "-T", "firmware/target_mps2_an386/mps2_an386.ld",
-        "-Wl,--gc-sections", "-o", elf_path, *srcs, "-lgcc",
-    ]
-    subprocess.run(cmd_cc, check=True)
-    subprocess.run([sys.executable, "tools/audit_elf.py", elf_path], check=True)
+    # 2. Build & audit main parity ELF (includes selftest.c)
+    compile_target_elf(elf_parity, ["-DHP_USE_SHARED_STREAM"])
+    subprocess.run([sys.executable, "tools/audit_elf.py", elf_parity], check=True)
 
-    # 3. Run on QEMU MPS2-AN386 (with -icount to test deterministic virtual clock)
-    res = subprocess.run(
-        ["timeout", "15", "qemu-system-arm", "-machine", "mps2-an386", "-cpu", "cortex-m4",
-         "-nographic", "-monitor", "none", "-serial", "stdio",
-         "-icount", "shift=0,align=off,sleep=off",
-         "-kernel", elf_path, "-semihosting-config", "enable=on,target=native"],
-        capture_output=True, text=True, check=True,
-    )
-    print("\n=== QEMU Parity Output ===")
-    print(res.stdout.strip())
-    q = parse_qemu_kv(res.stdout)
+    # 3. Run parity ELF on QEMU MPS2-AN386
+    stdout_par = run_qemu_elf(elf_parity)
+    print("\n=== QEMU Parity Output (frames elided) ===")
+    for line in stdout_par.splitlines():
+        if not line.startswith("HPF:"):
+            print(line)
+    q = parse_qemu_kv(stdout_par)
 
-    # 4. Assert 3-way bit-exact parity
-    pairs = [
-        ("total_events", "total_events"),
-        ("rbc_count", "rbc"),
-        ("plt_count", "plt"),
-        ("coincident_count", "coinc"),
-        ("off_axis_count", "off_axis"),
-        ("unknown_count", "unknown"),
-        ("mcv_fl_q16", "mcv_q16"),
-        ("rdw_pct_q16", "rdw_q16"),
-        ("mpv_fl_q16", "mpv_q16"),
-        ("active_flags", "flags"),
+    ok = check_three_way(h, m, q, "Host C vs C++ Model vs QEMU Cortex-M4")
+
+    # 4. Boot BIST, NVIC IRQ0, and WFI Idle Hook checks
+    print("\n=== Target Runtime Checks ===")
+    checks = [
+        ("bist_ok == 1", q.get("bist_ok") == 1, f"bist_ok={q.get('bist_ok')}, bist_mask={q.get('bist_mask')}"),
+        ("idle_wfi > 0", q.get("idle_wfi", 0) > 0, f"idle_wfi={q.get('idle_wfi')}"),
+        (
+            f"dma_irq_cnt == {SAMPLE_PAIRS // 512}",
+            q.get("dma_irq_cnt") == SAMPLE_PAIRS // 512,
+            f"dma_irq_cnt={q.get('dma_irq_cnt')}",
+        ),
+        ("dma_irq_ipsr == 16", q.get("dma_irq_ipsr") == 16, f"dma_irq_ipsr={q.get('dma_irq_ipsr')}"),
     ]
-    ok = True
-    print("\n=== 3-Way Parity Check (Host C vs C++ Model vs QEMU Cortex-M4) ===")
-    for jk, qk in pairs:
-        hv, mv, qv = h[jk], m[jk], q.get(qk)
-        match = (hv == mv == qv)
-        print(f"  {jk:<20} host={hv:<8} cpp={mv:<8} qemu={str(qv):<8} {'OK' if match else 'FAIL'}")
-        if not match:
+    for label, cond, detail in checks:
+        print(f"  {label:<24} {'OK' if cond else 'FAIL'}  ({detail})")
+        if not cond:
             ok = False
-    if q.get("l1_drop", 1) != 0:
-        print("  FAIL: QEMU l1_drop != 0")
+
+    # 5. Decode and verify binary CRC-16 frames + histograms + summary + FNV-1a digest
+    print("\n=== Binary UART Frame Stream Verification ===")
+    frames_ok, finfo = extract_and_verify_frames(stdout_par)
+    if not frames_ok:
         ok = False
-    print(f"3-WAY PARITY: {'PASS (BIT-EXACT)' if ok else 'FAIL'}")
-    print(f"QEMU DWT->CYCCNT max (-icount shift=0): {q.get('max_cyccnt', 0)} "
-          f"(note: 0 indicates QEMU TCG does not advance DWT->CYCCNT)")
+
+    if finfo["summary"] is not None:
+        s_map = [
+            ("samples_processed", "samples"),
+            ("total_events", "total_events"),
+            ("rbc_count", "rbc"),
+            ("plt_count", "plt"),
+            ("rbc_count_corrected", "rbc_corr"),
+            ("plt_count_corrected", "plt_corr"),
+            ("coincident_count", "coinc"),
+            ("off_axis_count", "off_axis"),
+            ("unknown_count", "unknown"),
+            ("noise_count", "noise"),
+            ("sat_count", "sat"),
+            ("bubble_count", "bubble"),
+            ("active_flags", "flags"),
+            ("mcv_fl_q16", "mcv_q16"),
+            ("rdw_pct_q16", "rdw_q16"),
+            ("mpv_fl_q16", "mpv_q16"),
+            ("coinc_loss_pct_q16", "coinc_loss_q16"),
+            ("weff_ema_us_q16", "weff_ema_q16"),
+            ("inv_gain_fl_per_cnt_q16", "inv_gain_q16"),
+            ("log_digest", "log_digest"),
+        ]
+        sum_ok = True
+        for sk, qk in s_map:
+            if finfo["summary"][sk] != q.get(qk):
+                print(f"  FAIL: SUMMARY frame {sk}={finfo['summary'][sk]} != ASCII {qk}={q.get(qk)}")
+                sum_ok = False
+        print(f"  SUMMARY frame == ASCII output: {'OK' if sum_ok else 'FAIL'}")
+        if not sum_ok:
+            ok = False
+
+    if "rbc_hist" in h and "plt_hist" in h:
+        rbc_ok = finfo["rbc_hist"] == h["rbc_hist"]
+        plt_ok = finfo["plt_hist"] == h["plt_hist"]
+        print(f"  Histogram bit-exact vs Host C: RBC={'OK' if rbc_ok else 'FAIL'}, PLT={'OK' if plt_ok else 'FAIL'}")
+        if not (rbc_ok and plt_ok):
+            ok = False
+    else:
+        print("  NOTE: Host C JSON lacks rbc_hist/plt_hist; skipped JSON histogram comparison.")
+
+    # 6. Preemptive FreeRTOS L2-stall (parity stream)
+    print("\n=== QEMU FreeRTOS Stress Tests ===")
+    compile_target_elf(elf_stall_l2, ["-DHP_USE_SHARED_STREAM", "-DHP_TEST_STALL_L2"])
+    q_l2 = parse_qemu_kv(run_qemu_elf(elf_stall_l2))
+    l2_ok = check_three_way(h, m, q_l2, "HP_TEST_STALL_L2")
+    l2_depth_ok = q_l2.get("max_ring_depth", 0) > 1
+    print(f"  STALL_L2 max_ring_depth={q_l2.get('max_ring_depth')} ({'OK' if l2_depth_ok else 'FAIL'}), "
+          f"l1_drop={q_l2.get('l1_drop')}")
+    if not (l2_ok and l2_depth_ok):
+        ok = False
+
+    # 7. Preemptive FreeRTOS L3-stall (parity stream)
+    compile_target_elf(elf_stall_l3_par, ["-DHP_USE_SHARED_STREAM", "-DHP_TEST_STALL_L3"])
+    q_l3p = parse_qemu_kv(run_qemu_elf(elf_stall_l3_par))
+    l3p_ok = check_three_way(h, m, q_l3p, "HP_TEST_STALL_L3 (Parity)")
+    l3p_q_ok = q_l3p.get("l3_peak_flagged", 0) > 0
+    print(f"  STALL_L3_PARITY l3_peak_flagged={q_l3p.get('l3_peak_flagged')} ({'OK' if l3p_q_ok else 'FAIL'}), "
+          f"l1_drop={q_l3p.get('l1_drop')}")
+    if not (l3p_ok and l3p_q_ok):
+        ok = False
+
+    # 8. Preemptive FreeRTOS L3-stall overflow (90 halves, >64 flagged events)
+    compile_target_elf(elf_stall_l3_ovf, ["-DHP_TEST_STALL_L3"])
+    q_l3o = parse_qemu_kv(run_qemu_elf(elf_stall_l3_ovf, timeout_s=30))
+    l3o_ok = (
+        q_l3o.get("l1_drop", 1) == 0
+        and q_l3o.get("l2_telem_drop", 0) > 0
+        and (q_l3o.get("flags", 0) & HP_FLG_L3_DROP) != 0
+    )
+    print(
+        f"  STALL_L3_OVERFLOW l1_drop={q_l3o.get('l1_drop')} "
+        f"l2_telem_drop={q_l3o.get('l2_telem_drop')} "
+        f"HP_FLG_L3_DROP={'SET' if (q_l3o.get('flags', 0) & HP_FLG_L3_DROP) else 'CLEAR'} "
+        f"({'OK' if l3o_ok else 'FAIL'})"
+    )
+    if not l3o_ok:
+        ok = False
+
+    # 9. Burst test (100 half-buffers x 3 dense pulses ≈ 29.3k ev/s equivalent)
+    compile_target_elf(elf_burst, ["-DHP_TEST_BURST"])
+    q_burst = parse_qemu_kv(run_qemu_elf(elf_burst, timeout_s=30))
+    burst_ok = q_burst.get("l1_drop", 1) == 0 and q_burst.get("total_events", 0) >= 200
+    print(
+        f"  BURST_100HALVES events={q_burst.get('total_events')} "
+        f"max_ring_depth={q_burst.get('max_ring_depth')} "
+        f"l1_drop={q_burst.get('l1_drop')} ({'OK' if burst_ok else 'FAIL'})"
+    )
+    if not burst_ok:
+        ok = False
+
+    # 10. Real QEMU instruction counting
+    _insns, ic_ok = count_qemu_instructions(
+        elf_parity, q.get("total_events", 0), q.get("samples", 0)
+    )
+    if not ic_ok:
+        print("  FAIL: QEMU instruction trace produced 0 counts.")
+        ok = False
+
+    print(f"\n3-WAY PARITY & QEMU VERIFICATION: {'PASS' if ok else 'FAIL'}")
+    print(
+        f"QEMU DWT->CYCCNT max (-icount shift=0): {q.get('max_cyccnt', 0)} "
+        f"(note: QEMU TCG does not advance DWT->CYCCNT; see executed instruction counts above)"
+    )
     return 0 if ok else 1
 
 

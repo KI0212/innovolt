@@ -16,7 +16,8 @@ COMMON_SRCS := \
 	firmware/common/protocol.c \
 	firmware/common/layer1_capture.c \
 	firmware/common/layer2_classify.c \
-	firmware/common/layer3_telemetry.c
+	firmware/common/layer3_telemetry.c \
+	firmware/common/selftest.c
 
 HOST_SRCS := \
 	$(COMMON_SRCS) \
@@ -55,7 +56,7 @@ TARGET_SRCS := \
 	$(FREERTOS_DIR)/tasks.c \
 	$(FREERTOS_DIR)/portable/GCC/ARM_CM3/port.c
 
-.PHONY: all host model train test test-unit target audit-elf qemu parity-qemu demo fetch-freertos clean
+.PHONY: all host model train test test-unit target audit-elf qemu parity-qemu demo plots report-pdf fetch-freertos clean
 
 all: host model
 
@@ -102,11 +103,17 @@ target: $(BUILD_DIR) firmware/common/model_params.h
 
 audit-elf: target
 	$(PYTHON) tools/audit_elf.py $(BUILD_DIR)/hemopulse_mps2.elf \
-		--objdump $(ARM_OBJDUMP) --nm $(ARM_NM) --size $(ARM_SIZE) --max-ram 32768
+		--objdump $(ARM_OBJDUMP) --nm $(ARM_NM) --size $(ARM_SIZE) --max-ram 32768 --forbid-l2-div64
 
 qemu: audit-elf
 	$(QEMU) -machine mps2-an386 -cpu cortex-m4 -nographic -monitor none -serial stdio \
 		-kernel $(BUILD_DIR)/hemopulse_mps2.elf -semihosting-config enable=on,target=native
+
+plots:
+	$(PYTHON) tools/generate_plots.py
+
+report-pdf:
+	$(PYTHON) tools/build_report_pdf.py
 
 clean:
 	rm -rf $(BUILD_DIR)

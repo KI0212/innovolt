@@ -43,8 +43,8 @@ CONC_LEVELS = {
 class PulseTruth:
     ts_start_sample: int
     ts_peak_sample: int
-    true_class: str       # RBC, PLT, COINCIDENT, OFF_AXIS, BUBBLE, SAT
-    subtype: str          # normal, micro, macro, giant_plt, rbc_frag, m_shape, ...
+    true_class: str       # RBC, PLT, COINCIDENT, OFF_AXIS, BUBBLE, SAT, UNKNOWN
+    subtype: str          # normal, micro, macro, giant_plt, rbc_frag, m_shape, bead, ...
     volume_fl: float
     k_ri: float
     fwhm_us: float
@@ -67,13 +67,21 @@ class StreamSpec:
     drift_sine_cycles: float = 1.0
     clog_width_mult: float = 1.0
     clog_rate_mult: float = 1.0
+    progressive_clog: bool = False
+    clog_width_end_mult: float = 1.0
+    clog_rate_end_mult: float = 1.0
     rbc_frac: float = 0.72
     rbc_mean_fl: float = 90.0
     rbc_std_fl: float = 5.5
     rbc_min_fl: float = 65.0
     rbc_max_fl: float = 130.0
+    rbc_k_ri_mean: float = 0.85
+    rbc_k_ri_std: float = 0.06
     plt_mean_fl: float = 9.0
     plt_std_fl: float = 3.0
+    plt_min_fl: float = 3.0
+    plt_max_fl: float = 15.5
+    noise_sigma_override: Optional[float] = None
     overlap_frac: float = 0.04
     off_axis_frac: float = 0.03
     bubble_frac: float = 0.0
@@ -169,6 +177,7 @@ def make_condition_spec(
     conc_level: str = "nom",
     seed: int = 42,
     duration_s: float = 0.05,
+    gain_override: Optional[float] = None,
 ) -> StreamSpec:
     s = StreamSpec(condition=condition, duration_s=duration_s, seed=seed,
                    noise_level=noise_level, conc_level=conc_level)
@@ -209,6 +218,13 @@ def make_condition_spec(
         s.clog_width_mult = 1.85
         s.clog_rate_mult = 0.55
         s.expected_flags = ["PARTIAL_CLOG"]
+    elif condition == "progressive_clog":
+        s.progressive_clog = True
+        s.clog_width_mult = 1.0
+        s.clog_width_end_mult = 2.10
+        s.clog_rate_mult = 1.0
+        s.clog_rate_end_mult = 0.50
+        s.expected_flags = ["PARTIAL_CLOG"]
     elif condition == "bubble":
         s.bubble_frac = 0.06
         s.expected_flags = ["BUBBLE"]
@@ -239,6 +255,60 @@ def make_condition_spec(
         s.rbc_min_fl = 96.0
         s.rbc_max_fl = 136.0
         s.expected_flags = ["MACROCYTIC", "PARTIAL_CLOG", "HIGH_CONC", "AUTO_DILUTION"]
+    elif condition == "compound_drift_bubble_clog":
+        s.drift_linear_counts = 300.0
+        s.drift_sine_amp = 45.0
+        s.bubble_frac = 0.06
+        s.clog_width_mult = 1.85
+        s.clog_rate_mult = 0.55
+        s.expected_flags = ["BASELINE_DRIFT_CH1", "BASELINE_DRIFT_CH2", "BUBBLE", "PARTIAL_CLOG"]
+    elif condition == "compound_micro_offaxis_highconc":
+        s.rbc_mean_fl = 68.0
+        s.rbc_std_fl = 4.5
+        s.rbc_min_fl = 48.0
+        s.rbc_max_fl = 84.0
+        s.off_axis_frac = 0.20
+        s.rate_hz_override = 22000.0
+        s.coinc_force_frac = 0.18
+        s.expected_flags = ["MICROCYTIC", "HIGH_CONC", "AUTO_DILUTION"]
+    elif condition == "compound_ch2fault_macro_clog":
+        s.ch2_fault_mode = "flat"
+        s.rbc_mean_fl = 114.0
+        s.rbc_std_fl = 6.0
+        s.rbc_min_fl = 94.0
+        s.rbc_max_fl = 136.0
+        s.clog_width_mult = 1.85
+        s.clog_rate_mult = 0.55
+        s.expected_flags = ["CH2_FAULT", "MACROCYTIC", "PARTIAL_CLOG"]
+    elif condition == "tiny_plt_noisy":
+        # Reveals real MAF recall-vs-FP trade-off on small platelets buried in sigma=12 noise.
+        s.noise_sigma_override = 12.0
+        s.rbc_frac = 0.50
+        s.overlap_frac = 0.0
+        s.off_axis_frac = 0.0
+        s.plt_mean_fl = 4.0
+        s.plt_std_fl = 0.9
+        s.plt_min_fl = 2.5
+        s.plt_max_fl = 6.0
+        s.expected_flags = []
+    elif condition == "bead_cal":
+        # Known 50.0 fL calibration beads with shifted gain 1.15x (11.5 cnt/fL).
+        s.noise_level = "low"
+        s.noise_sigma_override = 3.0
+        s.gain_counts_per_fl = NOMINAL_GAIN_COUNTS_PER_FL * 1.15
+        s.rate_hz_override = 4000.0
+        s.rbc_frac = 1.0
+        s.overlap_frac = 0.0
+        s.off_axis_frac = 0.0
+        s.bubble_frac = 0.0
+        s.coinc_force_frac = 0.0
+        s.rbc_mean_fl = 50.0
+        s.rbc_std_fl = 0.6
+        s.rbc_min_fl = 48.0
+        s.rbc_max_fl = 52.0
+        s.rbc_k_ri_mean = 0.90
+        s.rbc_k_ri_std = 0.02
+        s.expected_flags = []
     elif condition == "domain_shift":
         s.seed = seed + 1337
         s.noise_level = "high"
@@ -263,6 +333,9 @@ def make_condition_spec(
         s.expected_flags = []
     else:
         raise ValueError(f"Unknown condition: {condition}")
+
+    if gain_override is not None:
+        s.gain_counts_per_fl = gain_override
     return s
 
 
@@ -277,6 +350,7 @@ ALL_CONDITIONS = [
     "ambiguous_overlap",
     "off_axis_heavy",
     "partial_clog",
+    "progressive_clog",
     "bubble",
     "baseline_drift",
     "adc_sat",
@@ -284,6 +358,11 @@ ALL_CONDITIONS = [
     "ch2_fault",
     "very_high_conc",
     "compound_high_conc_clog_macro",
+    "compound_drift_bubble_clog",
+    "compound_micro_offaxis_highconc",
+    "compound_ch2fault_macro_clog",
+    "tiny_plt_noisy",
+    "bead_cal",
     "domain_shift",
     "burst_20k",
 ]
@@ -292,7 +371,7 @@ ALL_CONDITIONS = [
 def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
     rng = random.Random(spec.seed)
     n_samples = int(round(spec.duration_s * SAMPLE_RATE_HZ))
-    sigma_n = NOISE_LEVELS[spec.noise_level]
+    sigma_n = spec.noise_sigma_override if spec.noise_sigma_override is not None else NOISE_LEVELS[spec.noise_level]
     base_rate = spec.rate_hz_override if spec.rate_hz_override is not None else CONC_LEVELS[spec.conc_level]
     eff_rate = base_rate * spec.clog_rate_mult
 
@@ -304,6 +383,7 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
     # and trailing margin (600 samples = 120 us) so final pulse finishes cleanly.
     start_sample = 1024
     end_sample = n_samples - 600
+    span_samples = max(1, end_sample - start_sample)
     t_s = start_sample
     truths: List[PulseTruth] = []
 
@@ -338,31 +418,46 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             return "RBC", "rbc_frag", vol, k_ri, fwhm
         if force_kind == "rbc" or (force_kind is None and rng.random() < spec.rbc_frac):
             vol = _trunc_gauss(rng, spec.rbc_mean_fl, spec.rbc_std_fl, spec.rbc_min_fl, spec.rbc_max_fl)
-            k_ri = _clip(rng.gauss(0.85, 0.06) + spec.scatter_shift, 0.55, 1.20)
+            k_ri = _clip(rng.gauss(spec.rbc_k_ri_mean, spec.rbc_k_ri_std) + spec.scatter_shift, 0.55, 1.20)
             fwhm = rng.uniform(10.0, 14.0)
-            return "RBC", "normal", vol, k_ri, fwhm
-        vol = _trunc_gauss(rng, spec.plt_mean_fl, spec.plt_std_fl, 3.0, 15.5)
+            sub = "bead" if spec.condition == "bead_cal" else "normal"
+            return "RBC", sub, vol, k_ri, fwhm
+        vol = _trunc_gauss(rng, spec.plt_mean_fl, spec.plt_std_fl, spec.plt_min_fl, spec.plt_max_fl)
         k_ri = _clip(rng.gauss(0.32, 0.055) + spec.scatter_shift, 0.12, 0.52)
         fwhm = rng.uniform(5.8, 9.2)
         return "PLT", "normal", vol, k_ri, fwhm
 
     while t_s < end_sample:
+        frac = _clip((t_s - start_sample) / span_samples, 0.0, 1.0)
+        if spec.progressive_clog:
+            w_mult = spec.clog_width_mult + (spec.clog_width_end_mult - spec.clog_width_mult) * frac
+            r_mult = spec.clog_rate_mult + (spec.clog_rate_end_mult - spec.clog_rate_mult) * frac
+            cur_rate = base_rate * r_mult
+        else:
+            w_mult = spec.clog_width_mult
+            cur_rate = eff_rate
+
         # Exponential inter-arrival (Poisson process).
         if spec.condition == "burst_20k":
             gap_samples = max(int(rng.expovariate(31250.0) * SAMPLE_RATE_HZ), 160)
         else:
-            gap_s = rng.expovariate(eff_rate)
-            gap_samples = max(int(gap_s * SAMPLE_RATE_HZ), int((15.0 * spec.clog_width_mult) / DT_US) + 80)
+            gap_s = rng.expovariate(max(1.0, cur_rate))
+            gap_samples = max(int(gap_s * SAMPLE_RATE_HZ), int((15.0 * w_mult) / DT_US) + 80)
         t_s += gap_samples
         if t_s >= end_sample - 350:
             break
+
+        # Recompute width multiplier at actual event time for progressive clog.
+        if spec.progressive_clog:
+            frac = _clip((t_s - start_sample) / span_samples, 0.0, 1.0)
+            w_mult = spec.clog_width_mult + (spec.clog_width_end_mult - spec.clog_width_mult) * frac
 
         # Forced coincidence (high concentration) vs natural single event
         if rng.random() < spec.coinc_force_frac:
             c1_cls, _, v1, k1, w1 = sample_cell("rbc")
             c2_cls, _, v2, k2, w2 = sample_cell("rbc" if rng.random() < 0.7 else "overlap")
-            w1 *= spec.clog_width_mult
-            w2 *= spec.clog_width_mult
+            w1 *= w_mult
+            w2 *= w_mult
             # Offset between 0.35 and 0.90 of FWHM: forms either broad plateau or asymmetric twin
             sep_samples = rng.uniform(0.35, 0.90) * (w1 / DT_US)
             l1, _ = _stamp_skew_gauss(
@@ -387,7 +482,7 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             continue
 
         cls, sub, vol, k_ri, fwhm = sample_cell()
-        fwhm *= spec.clog_width_mult
+        fwhm *= w_mult
         amp1 = vol * spec.gain_counts_per_fl
         amp2 = amp1 * k_ri
 
@@ -482,6 +577,7 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
         "effective_rate_hz": eff_rate,
         "true_counts": counts,
         "true_total_events": len(truths),
+        "true_total_cells": sum(t.n_cells for t in truths),
         "true_mcv_fl": round(rbc_mcv, 3),
         "true_rdw_pct": round(rbc_rdw, 3),
         "true_mpv_fl": round(plt_mpv, 3),
@@ -510,10 +606,14 @@ def main() -> None:
     p.add_argument("--conc", choices=list(CONC_LEVELS.keys()), default="nom")
     p.add_argument("--duration", type=float, default=0.05, help="Duration in seconds (default 0.05 s)")
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--gain-override", type=float, default=None, help="Override ADC gain (counts/fL)")
     p.add_argument("--out", required=True, help="Output path prefix (.bin and .json created)")
     args = p.parse_args()
 
-    spec = make_condition_spec(args.condition, args.noise, args.conc, args.seed, args.duration)
+    spec = make_condition_spec(
+        args.condition, args.noise, args.conc, args.seed, args.duration,
+        gain_override=args.gain_override,
+    )
     bin_path, json_path = write_stream(args.out, spec)
     print(f"Wrote {bin_path} and {json_path}")
 

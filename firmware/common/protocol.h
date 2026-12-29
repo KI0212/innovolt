@@ -11,6 +11,11 @@
 #define HP_MSG_SUMMARY        0x01u
 #define HP_MSG_FLAGGED        0x02u
 #define HP_MSG_HISTOGRAM      0x03u
+#define HP_MSG_LOG_DIGEST     0x04u
+
+#define HP_HIST_KIND_RBC      0u
+#define HP_HIST_KIND_PLT      1u
+#define HP_HIST_CHUNK_BINS    32u
 
 #define HP_DMA_HALF_SAMPLES   512u
 #define HP_EVENT_RING_CAP     256u
@@ -70,6 +75,8 @@ typedef enum {
 #define HP_FLG_L1_OVERRUN         (1u << 13)
 #define HP_FLG_L2_DROP            (1u << 14)
 #define HP_FLG_L3_DROP            (1u << 15)
+#define HP_FLG_BIST_FAIL          (1u << 16)
+#define HP_FLG_CALIBRATED         (1u << 17)
 
 /* Exact 32-byte raw waveform envelope passed Layer 1 -> Layer 2. */
 typedef struct {
@@ -132,10 +139,37 @@ typedef struct {
     uint32_t max_classify_cycles;
     uint32_t sum_classify_cycles;
     uint32_t classify_calls;
+    q16_16_t inv_gain_fl_per_cnt_q16;
+    uint32_t log_digest;
 } StatsSnapshot;
+
+/* Chunked histogram payload emitted via HP_MSG_HISTOGRAM (4 RBC + 2 PLT chunks). */
+typedef struct {
+    uint8_t  kind;         /* HP_HIST_KIND_RBC or HP_HIST_KIND_PLT */
+    uint8_t  bin_offset;   /* starting bin index */
+    uint8_t  bin_count;    /* number of valid bins in this chunk (<= 32) */
+    uint8_t  total_bins;   /* HP_RBC_HIST_BINS or HP_PLT_HIST_BINS */
+    uint32_t bins[HP_HIST_CHUNK_BINS];
+} HistogramChunk;
+
+_Static_assert(sizeof(HistogramChunk) == 132u, "HistogramChunk must be 132 bytes");
+
+/* Tamper-evident rolling FNV-1a run-log digest payload emitted via HP_MSG_LOG_DIGEST. */
+typedef struct {
+    uint32_t frame_count;
+    uint32_t rolling_fnv1a;
+    uint16_t last_seq_no;
+    uint16_t reserved;
+} LogDigestPayload;
+
+_Static_assert(sizeof(LogDigestPayload) == 12u, "LogDigestPayload must be 12 bytes");
 
 /* CRC-16/CCITT-FALSE (poly 0x1021, init 0xFFFF). */
 uint16_t hp_crc16_ccitt(const uint8_t *data, uint32_t len);
+
+/* Incremental FNV-1a 32-bit hash for tamper-evident telemetry frame chaining. */
+#define HP_FNV1A_INIT  2166136261u
+uint32_t hp_fnv1a_update(uint32_t hash, const uint8_t *data, uint32_t len);
 
 /* Build a framed UART packet into out_buf. Returns total bytes written, or 0 if too small. */
 uint32_t hp_pack_frame(uint8_t *out_buf, uint32_t out_cap,

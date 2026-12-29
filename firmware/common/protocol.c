@@ -17,6 +17,15 @@ uint16_t hp_crc16_ccitt(const uint8_t *data, uint32_t len) {
     return crc;
 }
 
+uint32_t hp_fnv1a_update(uint32_t hash, const uint8_t *data, uint32_t len) {
+    uint32_t i;
+    for (i = 0u; i < len; ++i) {
+        hash ^= (uint32_t)data[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
 uint32_t hp_pack_frame(uint8_t *out_buf, uint32_t out_cap,
                        uint8_t msg_type, uint16_t seq_no,
                        const uint8_t *payload, uint16_t payload_len) {
