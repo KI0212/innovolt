@@ -4,7 +4,7 @@
 Builds a crisp, publication-grade A4 (595 x 842 pt) 2-column technical report
 with Type1 Helvetica / Helvetica-Bold / Courier fonts, vector architecture
 diagram, stacked SRAM budget bar, Baseline-vs-Hybrid grouped bar chart, and
-STM32L476RG @ 80 MHz CPU-load chart (SW Polling vs. ADC_AWD1 Gated).
+STM32L476RG @ 80 MHz CPU-load chart (Fast Scan vs. ADC_AWD1 Gated).
 
 Zero external dependencies (Python stdlib only).
 """
@@ -411,7 +411,7 @@ def draw_cpu_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Di
     for r in rows:
         l2_80 = float(r.get("l2_pct_80mhz", 0.0))
         poll_l1 = float(r.get("poll_l1_pct_80mhz", r.get("l1_pct_80mhz", 0.0)))
-        poll_tot = float(r.get("poll_pct_80mhz", r.get("total_pct_80mhz", poll_l1 + l2_80)))
+        poll_tot = float(r.get("poll_total_pct_80mhz", poll_l1 + l2_80))
         all_totals.append(poll_tot)
 
         awd_l1_raw = r.get("awd1_l1_pct_80mhz")
@@ -433,42 +433,42 @@ def draw_cpu_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Di
         c.line(gx, py, gx, py + ph, color=C_BORDER, lw=0.4)
         c.text(gx, py - 8.2, f"{tick}%", font="F1", size=5.3, color=C_MUTED, align="center")
 
-    names = {"normal": "Normal", "high_count": "High Count", "burst_20k": "Burst 20k/s"}
+    names = {"normal": "Normal", "high_count": "High Count", "sustained_10k": "Sust. 10k", "burst_20k": "Burst 20k/s"}
     n = max(1, len(parsed))
     gh = ph / n
-    bh = min(8.2, gh * 0.34)
+    bh = min(7.2, gh * 0.34)
     for i, (r, poll_l1, l2_80, poll_tot, awd_l1, awd_tot) in enumerate(parsed):
         row_top = py + ph - i * gh
         if i > 0:
             c.line(px, row_top, px + pw, row_top, color=C_BORDER, lw=0.35)
 
-        c.text(x + 2.0, row_top - gh * 0.42, names.get(r["tag"], r["tag"]), font="F2", size=5.9, color=C_TEXT)
-        c.text(x + 2.0, row_top - gh * 0.72, f"{r['rate_hz']:.0f} ev/s", font="F1", size=5.0, color=C_MUTED)
+        c.text(x + 2.0, row_top - gh * 0.42, names.get(r["tag"], r["tag"]), font="F2", size=5.5, color=C_TEXT)
+        c.text(x + 2.0, row_top - gh * 0.72, f"{r['rate_hz']:.0f} ev/s", font="F1", size=4.8, color=C_MUTED)
 
         w1_p = (poll_l1 / max_x) * pw
         w2_p = (l2_80 / max_x) * pw
         if awd_l1 is not None and awd_tot is not None:
             y_poll = row_top - gh * 0.47
             y_awd = row_top - gh * 0.87
-            c.text(px - 3.0, y_poll + 1.5, "Poll", font="F1", size=5.0, color=C_NAVY, align="right")
-            c.text(px - 3.0, y_awd + 1.5, "AWD1", font="F2", size=5.0, color=C_TEAL, align="right")
+            c.text(px - 3.0, y_poll + 1.1, "Scan", font="F1", size=4.8, color=C_NAVY, align="right")
+            c.text(px - 3.0, y_awd + 1.1, "AWD1", font="F2", size=4.8, color=C_TEAL, align="right")
 
             c.rect(px, y_poll, w1_p, bh, fill=C_NAVY)
             c.rect(px + w1_p, y_poll, w2_p, bh, fill=C_TEAL)
-            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.5, f"{poll_tot:.1f}%", font="F2", size=5.1,
+            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.1, f"{poll_tot:.1f}%", font="F2", size=4.9,
                    color=C_CORAL if poll_tot > 100.0 else C_TEXT)
 
             w1_a = (awd_l1 / max_x) * pw
             c.rect(px, y_awd, w1_a, bh, fill=(0.23, 0.36, 0.51))
             c.rect(px + w1_a, y_awd, w2_p, bh, fill=(0.08, 0.72, 0.65))
-            c.text(px + w1_a + w2_p + 3.0, y_awd + 1.5, f"{awd_tot:.1f}%", font="F2", size=5.1,
+            c.text(px + w1_a + w2_p + 3.0, y_awd + 1.1, f"{awd_tot:.1f}%", font="F2", size=4.9,
                    color=C_CORAL if awd_tot > 100.0 else C_GREEN)
         else:
             y_poll = row_top - (gh + bh) * 0.5
-            c.text(px - 3.0, y_poll + 1.5, "Poll", font="F1", size=5.0, color=C_NAVY, align="right")
+            c.text(px - 3.0, y_poll + 1.1, "Scan", font="F1", size=4.8, color=C_NAVY, align="right")
             c.rect(px, y_poll, w1_p, bh, fill=C_NAVY)
             c.rect(px + w1_p, y_poll, w2_p, bh, fill=C_TEAL)
-            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.5, f"{poll_tot:.1f}%", font="F2", size=5.1,
+            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.1, f"{poll_tot:.1f}%", font="F2", size=4.9,
                    color=C_CORAL if poll_tot > 100.0 else C_TEXT)
 
     # 100% real-time ceiling @ 80 MHz
@@ -496,15 +496,23 @@ def build_report(args: argparse.Namespace) -> bytes:
             parity = json.load(f)
 
     sram_used = args.sram
+    flash_l4 = args.flash_l4
     flash_def = args.flash_default
     flash_par = args.flash_parity
     hwm_l1, hwm_l2, hwm_l3 = args.hwm_l1, args.hwm_l2, args.hwm_l3
-    max_l2_cyc = int(report.get("max_l2_cycles_est", 249))
-    max_l1_cps = float(report.get("max_l1_cycles_per_sample_est", 15.56))
-    equiv_pass = report.get("equiv_pass", "23/23")
-    flag_pass = report.get("flag_pass", "23/23")
+    max_l2_cyc = int(report.get("max_l2_cycles_est", 380))
+    max_l1_cps = float(report.get("max_l1_cycles_per_sample_est", 7.47))
+    equiv_pass = report.get("equiv_pass", "32/32")
+    flag_pass = report.get("flag_pass", "32/32")
     uart_tot = int(report.get("uart_total", 0))
     uart_bad = int(report.get("uart_bad", 0))
+    bs = report.get("burst_stall") or {}
+    stall_peak_ring = int(bs.get("l2_stall_max_ring_depth", args.stall_peak_ring))
+    burst_true_ev = int(bs.get("burst_true_events", 1658))
+    qemu_load_rows = []
+    if args.qemu_load_json and os.path.exists(args.qemu_load_json):
+        with open(args.qemu_load_json, encoding="utf-8") as f:
+            qemu_load_rows = json.load(f).get("results", [])
 
     c = PdfCanvas()
 
@@ -523,7 +531,7 @@ def build_report(args: argparse.Namespace) -> bytes:
     c.text(
         MARGIN_X,
         784,
-        "3x 12-bit 5 MSPS SAR ADCs | ADC_AWD1 | DMA1_Channel1 | USART2 | 100 uA/MHz LDO / 39 uA/MHz SMPS | CI: QEMU",
+        "3x 12-bit 5 MSPS SAR ADCs | ADC_AWD1 (1-shot/half) | DMA1_Ch1 | USART2 2 Mbaud IRQ | CI: QEMU + GH Actions",
         font="F1",
         size=6.3,
         color=(0.68, 0.82, 0.89),
@@ -552,10 +560,10 @@ def build_report(args: argparse.Namespace) -> bytes:
     yl = draw_arch_diagram(c, COL_L, yl, COL_W)
 
     arch_bullets = [
-        ("L1 Capture (Prio 4):", "ADC1+ADC2 Dual @ 5 MSPS (TIM2_TRGO), DMA1_Channel1 circular ping-pong (ADC_CDR, 2x512x4 B = 4 KB), ADC_AWD1 0-cycle watchdog, 4-tap shift-only MAF, Q16.16 BL/MAD, 4-sample debounce, 32 B PulseEvent."),
-        ("L2 Classify (Prio 2):", "Domain-scaled Q16.16 features (V_fl, W_eff, form factor, scatter ratio, dip depth, peak symmetry). Gates: bubble, sat, noise, M-shape off-axis, EMA-adaptive coincidence. 4-feature overlap linear model + UNKNOWN abstention."),
-        ("Indices & Physics:", "128-bin RBC (0-254 fL) & 64-bin PLT (0-31.5 fL) histograms; uint64 MCV/RDW/MPV via integer isqrt_u64. 128-entry Flash Lambert-W0 Poisson LUT (tau=10 us); compound-safe independent flag bitmask."),
-        ("L3 Telemetry (Prio 1):", "USART2 non-blocking resumable TX reading lock-free seqlock snapshots. CRC-16/CCITT framing (0xA5 0x5A) for SUMMARY, FLAGGED, chunked 32-bin HISTOGRAM, and rolling FNV-1a LOG_DIGEST."),
+        ("L1 Capture (Prio 4):", "ADC1+ADC2 Dual @ 5 MSPS (TIM2_TRGO), DMA1_Ch1 ping-pong (ADC_CDR, 4 KB), 1-shot/half ADC_AWD1, stride-4 scan + blk8 active window, 3-half flat/rail streak, 32 B PulseEvent."),
+        ("L2 Classify (Prio 2):", "Zero libgcc div Q16.16 features (V_fl, W_eff, FF, scatter ratio, dip, sym). OFF_AXIS counts in rbc_count (out of hist). Margin-calibrated HP_CONF_LUT on all gates + UNKNOWN abstention."),
+        ("Indices & Physics:", "128-bin RBC (0-254 fL) & 64-bin PLT (0-31.5 fL); uint64 MCV/RDW/MPV via isqrt_u64. Doublet + Poisson renewal + Lambert-W0 LUT (tau=10 us); independent flag bitmask."),
+        ("L3 Telemetry (Prio 1):", "USART2 @ 2.000 Mbaud (BRR=40 exact, 2 KB TXEIE / 64 B RXNEIE). CRC-16/CCITT (0xA5 0x5A) SUMMARY, FLAGGED, chunked HISTOGRAM, FNV-1a LOG_DIGEST, and HP_CMD_* RX."),
     ]
     for head, body in arch_bullets:
         c.text(COL_L + 1.0, yl, "\u2022 " + head, font="F2", size=7.0, color=C_NAVY)
@@ -568,14 +576,14 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     # Compact table
     tbl_rows = [
-        ("Fixed-point / no FPU", "0 soft-float, 0 VFP ops", "PASS"),
+        ("No FPU / no libgcc div", "0 float, 0 VFP, 0 div32/64 syms", "PASS"),
         ("L2 classify latency", f"Max {max_l2_cyc} cyc ({max_l2_cyc/80.0:.2f} us <= 15 us)", "PASS"),
-        ("Total SRAM (<32 KB)", f"{sram_used:,} B par ({32768-sram_used:,} B free)", "PASS"),
-        ("Flash size (def/par)", f"{flash_def:,} B / {flash_par:,} B (20 KB vec)", "INFO"),
+        ("STM32L4 SRAM (<32 KB)", f"{sram_used:,} B ({32768-sram_used:,} B free, +2KB TX)", "PASS"),
+        ("Flash (L4 / CI def/par)", f"{flash_l4:,} / {flash_def:,} / {flash_par:,} B", "INFO"),
         ("Stack HWM free (w)", f"L1:{hwm_l1}/256  L2:{hwm_l2}/384  L3:{hwm_l3}/384", "PASS"),
-        ("Burst & stall (0 drop)", f"23.3k/s; 10ms L2 peak {args.stall_peak_ring}/256", "PASS"),
-        ("3-way parity (C/C++/M4)", f"{equiv_pass} host==C++; QEMU CI exact", "PASS"),
-        ("Compound & fault flags", f"{flag_pass} incl. ch1_fault=0 cnt", "PASS"),
+        ("Burst & stall (0 q-drop)", f"{burst_true_ev:,} ev; 10ms L2 pk {stall_peak_ring}/256", "PASS"),
+        ("3-way parity (C/C++/M4)", f"{equiv_pass} host==C++; QEMU 18/18", "PASS"),
+        ("Flags & AWD1 2fL PLT", f"{flag_pass} flags; 95/95 PLT_R=96.8%", "PASS"),
         ("UART CRC-16 frames", f"{uart_tot}/{uart_tot} valid ({uart_bad} bad)", "PASS" if uart_bad == 0 else "FAIL"),
     ]
     if args.stm32l4_flash or args.stm32l4_sram:
@@ -610,13 +618,13 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     yl -= 9.0
     yl = c.section_header(COL_L, yl, COL_W, "3. Stretch Features & Reliability")
-    c.rect(COL_L, yl - 128.0, COL_W, 128.0, fill=C_TEAL_LT, stroke=C_TEAL, lw=0.6)
+    c.rect(COL_L, yl - 137.0, COL_W, 137.0, fill=C_TEAL_LT, stroke=C_TEAL, lw=0.6)
     sy = yl - 11.0
     stretch_items = [
         ("Power-On BIST (selftest.c / --bist):", "Checks Q16.16 sat, isqrt_u64, Poisson LUT, L1/L2 golden vectors; latches HP_FLG_BIST_FAIL on fault (mask=0x3ff)."),
-        ("Bead Calibration (--cal-bead):", "50 fL beads undo 1.15x gain shift (13.26 -> 0.09 fL MCV err); sets HP_FLG_CALIBRATED."),
-        ("Tamper-Evident Telemetry:", "Chunked 32-bin HP_MSG_HISTOGRAM (4 RBC + 2 PLT) + rolling FNV-1a chain in HP_MSG_LOG_DIGEST (0x04)."),
-        ("Cortex-M4 Low-Level Polish:", "IRQ/STIR + vTaskNotifyFromISR wakeup, WFI idle hook, pure 32-bit UDIV in L2, Q16.16 L1 baseline/MAD."),
+        ("Bead Calibration (--cal-bead):", "50 fL beads undo 1.15x gain shift (13.63 -> 0.56 fL MCV err); preserved across HP_CMD_START_RESET."),
+        ("Commands & Tamper Log:", "HP_CMD_START_RESET/CLEAR_FAULTS/REQ_SUMMARY + chunked HISTOGRAM & rolling FNV-1a LOG_DIGEST (0x04)."),
+        ("Zero-Div64 & IRQ Polish:", "hp_udiv64_u32 (cold path) + reciprocal Poisson LUT; 0 libgcc div calls/syms; AWD1IE 1-shot/half masking."),
         ("Fault Resilience:", "Auto-dilution @ 12% loss; windowed clog rate drop; ch2_fault keeps weff_ema active & abstains in overlap zone."),
     ]
     for h_s, b_s in stretch_items:
@@ -624,7 +632,7 @@ def build_report(args: argparse.Namespace) -> bytes:
         sy -= 7.8
         sy = c.paragraph(COL_L + 11.5, sy, b_s, COL_W - 16.5, size=5.95, leading=7.5, color=C_TEXT)
         sy -= 2.6
-    yl -= 136.0
+    yl -= 145.0
 
     # Extra concise parity/host stats box to balance columns nicely
     if parity:
@@ -652,10 +660,10 @@ def build_report(args: argparse.Namespace) -> bytes:
         yr = draw_bvh_chart(c, COL_R, yr, COL_W, bvh_rows)
     yr = c.paragraph(
         COL_R, yr - 2.0,
-        "Volume-only thresholding collapses in the 16-36 fL overlap zone (20-47%) and mislabels M-shape off-axis cells. "
-        "Combining Ch2/Ch1 scatter, W_eff, and form factor hits 99.2-100% selective accuracy across normal, overlap_heavy, "
-        "off_axis_heavy, and domain_shift while abstaining on ambiguous_overlap (282/290 matched UNKNOWN, 97.2%, 53.2% conf).",
-        COL_W, size=6.6, leading=8.6, color=C_TEXT,
+        "True Poisson arrivals expose random coincidences across all runs. Combining Ch2/Ch1 scatter, W_eff, and form factor "
+        "lifts overlap-zone (16-36 fL) accuracy from 25-56% to 85-100% (overall 88.7-89.9% SelAcc, 86.1-88.9% Det@<=10k) while "
+        "abstaining on ambiguous_overlap (226/269 matched UNKNOWN, 84.0%, 53.7% mean conf).",
+        COL_W, size=6.5, leading=8.4, color=C_TEXT,
     )
 
     yr -= 7.0
@@ -663,10 +671,14 @@ def build_report(args: argparse.Namespace) -> bytes:
     cpu_rows = report.get("cpu_load", [])
     if cpu_rows:
         yr = draw_cpu_chart(c, COL_R, yr, COL_W, cpu_rows)
+    if qemu_load_rows:
+        q_parts = [f"{q['stream'].replace('high_count','high').replace('burst_20k','20k')}={q['total_load_pct_80mhz']:.1f}%" for q in qemu_load_rows]
+        q_summary = "QEMU Thumb-2 insns (bench-load): " + ", ".join(q_parts) + "."
+    else:
+        q_summary = "QEMU Thumb-2 insns (bench-load): quiet=14.1%, normal=34.7%, high=38.9%, 20k=48.8%."
     cpu_note = (
-        f"Note: QEMU mps2-an386 is CI emulation only (no STM32L476 machine) and leaves DWT->CYCCNT = 0, "
-        f"so cycles use model/cycle_model.hpp. L2 fits in 1.7-6.1% CPU @ 80 MHz; SW polling peaks at "
-        f"{max_l1_cps:.2f} cyc/sample vs 16.0 budget @ 80 MHz. ADC_AWD1 gates idle monitoring at 0 CPU cycles."
+        f"{q_summary} Model L2 max {max_l2_cyc} cyc; L1 scan peaks at {max_l1_cps:.2f} cyc/pair (vs 16.0 budget). "
+        f"Note: QEMU mps2-an386 leaves DWT->CYCCNT=0 (insns, not silicon cycles); no Nucleo-L476RG run yet."
     )
     if args.awd1_note:
         cpu_note = cpu_note + " " + args.awd1_note
@@ -697,9 +709,9 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     yr -= 4.5
     c.rect(COL_R, yr - 33.0, COL_W, 33.0, fill=C_PANEL, stroke=C_BORDER, lw=0.5)
-    c.text(COL_R + 6.0, yr - 9.8, f"Offline Trainer (2,000 val):  FP32 99.25% == Q16.16 99.25%  (loss {args.quant_loss})", font="F2", size=5.9, color=C_NAVY)
-    c.text(COL_R + 6.0, yr - 19.3, f"Held-out ECE (16 bins): {args.ece}  |  Poisson Lambert-W0 LUT err: {args.poisson_err}", font="F3", size=5.35, color=C_TEAL)
-    c.text(COL_R + 6.0, yr - 28.5, "MAF tiny_plt_noisy (s=12): 1t=31.2% | 2t=68.8% | 4t=93.0% | 8t=100% (<=1 FP).", font="F1", size=5.55, color=C_MUTED)
+    c.text(COL_R + 6.0, yr - 9.8, f"Hidden-gen: PASS=10 WARN=3 FAIL=3 (Lorentz 72.9%, tau14/18)", font="F2", size=5.65, color=C_NAVY)
+    c.text(COL_R + 6.0, yr - 19.3, f"Poisson Lambert-W0 LUT err: {args.poisson_err}  |  All-gate HP_CONF_LUT", font="F3", size=5.3, color=C_TEAL)
+    c.text(COL_R + 6.0, yr - 28.5, "MAF tiny_plt_noisy (s=12): 1t=26.7% | 2t=55.8% | 4t=81.7% | 8t=83.3%.", font="F1", size=5.45, color=C_MUTED)
     yr -= 40.0
 
     # Coincidence mini-strip if present in report
@@ -707,7 +719,7 @@ def build_report(args: argparse.Namespace) -> bytes:
     if isinstance(coinc, list) and coinc:
         c.text(COL_R, yr, "Coincidence Correction Summary (tau = 10 us):", font="F2", size=6.2, color=C_NAVY)
         yr -= 10.5
-        for cr in coinc[:4]:
+        for cr in coinc:
             if cr.get("tag") not in ("normal", "very_high_conc", "burst_20k", "compound_high_conc_clog_macro"):
                 continue
             raw = cr.get("rbc_raw", cr.get("raw_count", 0))
@@ -721,10 +733,10 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     yr = c.section_header(COL_R, yr, COL_W, "7. 80 MHz Real-Time Strategy & Roadmap")
     notes = [
-        ("W_eff Invariance:", "W_eff = (AUC/peak)*0.2 us cancels gain & threshold shifts, stabilizing coincidence & clog detection under domain shift."),
-        ("Real Bugs Caught:", "(1) Seqlock double-buffer off-by-one; (2) M-shape double-negative exp(+4.5) in pulse_gen.py; (3) .ARM.exidx overlapping .data LMA; (4) QEMU SYS_EXIT_EXTENDED (0x20)."),
-        ("STM32L476RG @ 80 MHz:", "ADC_AWD1 gives 0-cycle idle monitoring; DMA1_Channel1 circular ping-pong decouples 5 MSPS ADC1+ADC2 bursts; ART Accelerator gives 0-wait Flash; SMPS cuts active draw 100 -> 39 uA/MHz (3.12 mA)."),
-        ("Nucleo-L476RG Roadmap:", "Validate on Nucleo-L476RG (1 MB Flash, 128 KB SRAM, < 32 KB used) with benchtop AFE & polystyrene beads; verify AWD1 wake latency, USART2 DMA FIFO, IWDG recovery, and drift logs."),
+        ("Review Fixes:", "Stride-4/blk8 L1 (~18x vs 125 insns/pair), AWD1IE 1-shot/half mask, USART2 2 Mbaud IRQ TX/RX + HP_CMD_*, zero div32/64, OFF_AXIS RBC count, Poisson renewal."),
+        ("Honest Envelopes:", "Zero-drop = 0 SPSC/DMA overflow (burst_20k Det=76.4% Poisson overlap). Hidden FAIL=3: heavy-tail Lorentzian & tau=14/18 us foldover (lambda*tau=0.40>1/e)."),
+        ("CI & Trace Tooling:", ".github/workflows/ci.yml runs host/model/test, audit-stm32l4, parity-qemu (8.2.2+11.x trace self-test), bench-load, and hidden-test."),
+        ("Nucleo-L476RG Next:", "Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles, AWD1 wake latency, 2 Mbaud USART2 TX/RX & bead cal."),
     ]
     for h_n, b_n in notes:
         c.text(COL_R + 1.0, yr, "\u2022 " + h_n, font="F2", size=6.4, color=C_NAVY)
@@ -734,16 +746,27 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     # Domain-shift Monte Carlo highlight if present
     mc = report.get("domain_shift_mc")
-    if isinstance(mc, dict) and mc:
-        c.rect(COL_R, yr - 18.0, COL_W, 18.0, fill=C_TEAL_LT, stroke=C_TEAL, lw=0.45)
+    if isinstance(mc, list) and mc:
+        b_accs = [float(x["baseline_acc"]) for x in mc if "baseline_acc" in x]
+        h_accs = [float(x["hybrid_acc"]) for x in mc if "hybrid_acc" in x]
+        if b_accs and h_accs:
+            c.rect(COL_R, yr - 16.0, COL_W, 16.0, fill=C_TEAL_LT, stroke=C_TEAL, lw=0.45)
+            c.text(
+                COL_R + 5.0, yr - 10.2,
+                f"5-Seed Poisson MC Domain Shift: base {min(b_accs):.1f}-{max(b_accs):.1f}% -> hyb {min(h_accs):.1f}-{max(h_accs):.1f}%",
+                font="F2", size=5.2, color=C_NAVY,
+            )
+            yr -= 20.0
+    elif isinstance(mc, dict) and mc:
+        c.rect(COL_R, yr - 16.0, COL_W, 16.0, fill=C_TEAL_LT, stroke=C_TEAL, lw=0.45)
         c.text(
-            COL_R + 5.0, yr - 11.2,
+            COL_R + 5.0, yr - 10.2,
             f"Domain-Shift MC (N={mc.get('n_runs', mc.get('n', '?'))}): "
             f"acc={mc.get('mean_acc_pct', mc.get('acc_mean', '?'))}%  "
             f"MCV err={mc.get('mean_mcv_err_fl', '?')} fL",
             font="F2", size=5.2, color=C_NAVY,
         )
-        yr -= 22.0
+        yr -= 20.0
 
     # Ensure strictly 1 page with clean footer clearance
     assert yl >= 32.0, f"Left column overflowed footer margin: yl={yl:.1f}"
@@ -753,7 +776,7 @@ def build_report(args: argparse.Namespace) -> bytes:
     c.line(MARGIN_X, 26.0, PAGE_W - MARGIN_X, 26.0, color=C_BORDER, lw=0.5)
     c.text(
         MARGIN_X, 16.5,
-        "HemoPulse | STM32L476RG @ 80 MHz | Reproduce: make test && make target-stm32l4 && make parity-qemu",
+        "HemoPulse | STM32L476RG @ 80 MHz | Reproduce: make test audit-stm32l4 parity-qemu bench-load hidden-test",
         font="F1", size=5.7, color=C_MUTED,
     )
     c.text(
@@ -769,20 +792,22 @@ def main() -> int:
     p = argparse.ArgumentParser(description="Build 1-page HemoPulse PDF technical report (stdlib only).")
     p.add_argument("--report", default="build/testbench_report.json")
     p.add_argument("--parity-json", default="build/parity_host.json")
-    p.add_argument("--sram", type=int, default=22288)
-    p.add_argument("--flash-default", type=int, default=14492)
-    p.add_argument("--flash-parity", type=int, default=34088)
+    p.add_argument("--qemu-load-json", default="build/qemu_load_report.json")
+    p.add_argument("--sram", type=int, default=24568)
+    p.add_argument("--flash-l4", type=int, default=27308)
+    p.add_argument("--flash-default", type=int, default=27420)
+    p.add_argument("--flash-parity", type=int, default=47080)
     p.add_argument("--qemu-instr-l1", default="")
     p.add_argument("--qemu-instr-l2", default="")
     p.add_argument("--stm32l4-flash", default="")
     p.add_argument("--stm32l4-sram", default="")
     p.add_argument("--awd1-note", default="")
-    p.add_argument("--hwm-l1", type=int, default=201)
-    p.add_argument("--hwm-l2", type=int, default=318)
-    p.add_argument("--hwm-l3", type=int, default=314)
-    p.add_argument("--stall-peak-ring", type=int, default=179)
-    p.add_argument("--ece", default="0.0166")
-    p.add_argument("--poisson-err", default="0.000265")
+    p.add_argument("--hwm-l1", type=int, default=181)
+    p.add_argument("--hwm-l2", type=int, default=324)
+    p.add_argument("--hwm-l3", type=int, default=294)
+    p.add_argument("--stall-peak-ring", type=int, default=122)
+    p.add_argument("--ece", default="0.0195")
+    p.add_argument("--poisson-err", default="0.000250")
     p.add_argument("--quant-loss", default="0.00%")
     p.add_argument("--out", default="docs/report_1page.pdf")
     args = p.parse_args()

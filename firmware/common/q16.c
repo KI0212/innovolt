@@ -77,6 +77,26 @@ q16_16_t q16_ratio_u32(uint32_t num, uint32_t den) {
     return (q16_16_t)q;
 }
 
+uint64_t hp_udiv64_u32(uint64_t num, uint32_t den) {
+    uint64_t q = 0u;
+    uint64_t r = 0u;
+    int bit;
+    if (den == 0u) {
+        return 0xFFFFFFFFFFFFFFFFull;
+    }
+    if ((num >> 32) == 0u) {
+        return (uint64_t)((uint32_t)num / den);
+    }
+    for (bit = 63; bit >= 0; --bit) {
+        r = (r << 1) | ((num >> bit) & 1ull);
+        if (r >= (uint64_t)den) {
+            r -= (uint64_t)den;
+            q |= (1ull << bit);
+        }
+    }
+    return q;
+}
+
 uint32_t hp_isqrt_u64(uint64_t n) {
     uint64_t op = n;
     uint64_t res = 0u;

@@ -1,8 +1,8 @@
 # HemoPulse — INNOVOLT PS 01
 
-**Real-time dual-channel impedance & optical forward-scatter pulse analysis** for RBC and platelet counting, classification, and anomaly detection — designed purely for **STM32L476RG @ 80 MHz** (ARM Cortex-M4, 128 KB SRAM [`< 32 KB` used], 1 MB Flash, 3× 12-bit 5 MSPS SAR ADCs, `ADC_AWD1`, `DMA1_Channel1` circular ping-pong, `USART2`, 100 µA/MHz LDO / 39 µA/MHz SMPS), implemented as pure-C **Q16.16 fixed-point** bare-metal firmware on **FreeRTOS V11.1.0** (zero FPU, zero soft-float, zero heap, `< 32 KB` SRAM). Paired with a bit-exact **C++17 behavioural & cycle/energy model** and a **QEMU `mps2-an386` CI emulation harness** (used only for automated testing because QEMU lacks an STM32L476 machine model).
+**Real-time dual-channel impedance & optical forward-scatter pulse analysis** for RBC and platelet counting, classification, and anomaly detection — designed purely for **STM32L476RG @ 80 MHz** (ARM Cortex-M4, 128 KB SRAM [`< 32 KB` static cap], 1 MB Flash, 3× 12-bit 5 MSPS SAR ADCs, `ADC_AWD1`, `DMA1_Channel1` circular ping-pong, `USART2` 2 Mbaud IRQ TX/RX rings, 100 µA/MHz LDO / 39 µA/MHz SMPS), implemented as pure-C **Q16.16 fixed-point** bare-metal firmware on **FreeRTOS V11.1.0** (zero FPU, zero soft-float, zero heap, zero 64-bit libgcc divisions across core firmware). Paired with a bit-exact **C++17 behavioural & instruction/energy model**, an in-repo **QEMU `mps2-an386` CI emulation harness** (no STM32L476 machine exists in QEMU), and GitHub Actions CI.
 
-> **Academic Exercise Only.** Inspired by a 3-part-differential hematology analyzer (Coulter impedance + forward-scatter channel). Nothing in this repository is intended for clinical or diagnostic use.
+> **Academic Exercise Only.** Inspired by a 3-part-differential hematology analyzer (Coulter impedance + forward-scatter channel). Nothing in this repository is intended for clinical or diagnostic use. No physical STM32L476RG board run has been recorded yet — timing uses compiled Thumb-2 instruction counts in QEMU plus a calibrated model, not silicon `DWT->CYCCNT` cycles.
 
 ---
 
@@ -10,17 +10,19 @@
 
 | Constraint / Metric | Requirement | Verified Result | Status |
 | --- | --- | --- | :-: |
-| Fixed-point / no FPU | Q16.16 only, zero float | `0` soft-float symbols, `0` VFP ops, `.ARM.attributes` clean, `0` 64-bit libgcc divisions in L1/L2 (`audit_elf.py --forbid-l2-div64`) | **PASS** |
-| Classification latency | ≤ 15 µs (`1,200` cyc @ 80 MHz) | Max **`327 cyc` (`4.09 µs`)** modeled; **`222.7 insns/pulse`** exact non-BIST on QEMU Cortex-M4 | **PASS** |
-| Total static SRAM | `< 32 KB` (`32,768 B`) | **`22,392 B`** default / **`22,384 B`** parity (`10,376–10,384 B` free, linker-enforced) | **PASS** |
-| Flash footprint | Report | **`20,136 B`** STM32L476RG (`1.9%` of 1 MB) · QEMU CI: `20,584 B` default / `40,244 B` parity | **PASS** |
-| FreeRTOS stack HWM (free) | No overflow | `L1: 202/256 w`, `L2: 321/384 w`, `L3: 295/384 w` free (parity run) | **PASS** |
-| Burst & stall resilience | ≥ 20k ev/s for 100 ms, 0 drops | Host: **`23,280 ev/s`**, 10 ms L2 stall **`0` drops** (`178/256`), full L3 stall **`0` L1 drops**. QEMU: `STALL_L2` (`11/256`), `STALL_L3_OVF` (`64/64`, `25` L3 drops, `0` L1 drops), `BURST` (`297` ev, `0` drops) | **PASS** |
-| Model ↔ Firmware parity | Equivalent outputs | **`31/31`** Host C == C++17 bit-exact (incl. histograms, mid-run `CH1_FAULT` & CSV); **`18/18`** fields + RBC/PLT histograms bit-exact across **Host C == C++ == QEMU M4** | **PASS** |
-| Anomaly & compound flags | All active flags | **`31/31`** expected flag checks pass (4 compound runs, `progressive_clog`, `midrun_ch1_disconnect`, `midrun_ch2_disconnect`, `adc_sat` + `AUTO_GAIN_REDUCE`) | **PASS** |
-| UART CRC & tamper log | Framed CRC telemetry | Host: **`2,394/2,394`** valid + 1-bit flip rejected; QEMU: **`12/12`** (`1,124 B`, `FNV-1a=0x05D7D95D`) verified | **PASS** |
-| Unit tests & BIST | Self-verification | **`14/14`** unit test sections pass; zero-extra-SRAM boot BIST `mask=0x3ff` | **PASS** |
-| STM32L476RG target build | RM0351, 80 MHz, `< 32 KB` SRAM | **`FLASH=20,136 B`**, **`SRAM=22,368/32,768 B`** (`10,400 B` free), `0` soft-float/VFP/div64 (`make target-stm32l4 && make audit-stm32l4`) | **PASS** |
+| Fixed-point / no FPU / no div64 | Q16.16 only, zero float | `0` soft-float symbols, `0` VFP ops, `.ARM.attributes` clean, **`0` libgcc divisions (32- or 64-bit) across all core firmware functions** (`audit_elf.py --forbid-l2-div64`) | **PASS** |
+| Classification latency | ≤ 15 µs (`1,200` cyc @ 80 MHz) | Max **`380 cyc` (`4.75 µs`)** modeled; **`290.5–301.7 insns/ev`** measured in `bench-load` (`268.7` on parity ELF, non-BIST) | **PASS** |
+| Real-time capture (`5 MSPS` @ `80 MHz`) | `< 100%` CPU @ 20k ev/s | Fast stride-4 idle scan + `blk8` active window (`tools/bench_qemu_load.py`, QEMU Thumb-2 insns): `quiet` **`14.1%`**, `normal` **`34.7%`**, `high_count` **`38.9%`**, **`burst_20k` `48.8%`** (`7.09 L1 insns/pair`, `44.3%` L1 + `4.4%` L2) | **PASS (insn est.)** |
+| Total static SRAM | `< 32 KB` (`32,768 B`) | STM32L476RG: **`24,568 B`** (`8,200 B` free, incl. 2 KB `USART2` TX + 64 B RX rings) · QEMU CI: `22,392 B` (`10,376 B` free) | **PASS** |
+| Flash footprint | Report | **`27,308 B`** STM32L476RG (`2.6%` of 1 MB) · QEMU CI: `27,420 B` def / `47,080 B` parity | **PASS** |
+| FreeRTOS stack HWM (free) | No overflow | `L1: 181/256 w`, `L2: 324/384 w`, `L3: 294/384 w` free (parity run) | **PASS** |
+| Queue overflow resilience ("zero drops") | ≥ 20k/s 100 ms, 0 queue drops | Host: 10 ms L2 stall **`0` L1 queue drops** (`122/256`), full L3 stall **`0` L1 queue drops** (`167` L3 drops). Note: *zero drops* means zero SPSC ring/DMA overflow, not 100% optical/Poisson separation (`burst_20k` detects `1,270/1,658 = 76.4%` due to physical Poisson overlap) | **PASS** |
+| Model ↔ Firmware parity | Equivalent outputs | **`32/32`** Host C == C++17 bit-exact (incl. histograms, mid-run `CH1_FAULT` & CSV); **`18/18`** fields + RBC/PLT histograms bit-exact across **Host C == C++ == QEMU M4** | **PASS** |
+| Anomaly & compound flags | All active flags | **`32/32`** expected flag checks pass (4 compound runs, `sustained_10k`, `progressive_clog`, `midrun_ch1_disconnect`, `midrun_ch2_disconnect`, `adc_sat` + `AUTO_GAIN_REDUCE`) | **PASS** |
+| Watchdog path (`--use-awd1`) | End-to-end incl. 2 fL PLT | `normal`, `sustained_10k`, `burst_20k` match polling exactly; `ch1_fault` latches cleanly (1 IRQ/half, `AWD1IE` masked); **`tiny_plt_2fl_awd` (`2.0–2.4 fL`) `95/95`, `PLT_R=96.8%`** | **PASS** |
+| UART CRC & tamper log | Framed CRC telemetry | Host: **`3,521/3,521`** valid + 1-bit flip rejected; QEMU: **`12/12`** (`1,124 B`, `FNV-1a=0x05D7D95D`) verified | **PASS** |
+| Unit tests & BIST | Self-verification | **`19/19`** unit test sections pass (incl. `OFF_AXIS` RBC counting, Poisson renewal recovery, margin-calibrated confidence, `HP_CMD_*` reset/fault-clear); boot BIST `mask=0x3ff` | **PASS** |
+| CI workflow | Automated verification | [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `test`, `audit-stm32l4`, `audit-elf`, `parity-qemu`, `bench-load`, and `hidden-test` | **PASS** |
 
 ---
 
@@ -28,27 +30,24 @@
 
 ```mermaid
 flowchart LR
-    ADC["STM32L476RG ADC1+ADC2<br/>Dual 12-bit @ 5.000 MSPS (TIM2_TRGO)"] -->|"DMA1_Channel1 ADC_CDR<br/>Circular ping-pong 2x512x4 B<br/>+ ADC_AWD1 0-cyc watchdog"| L1["Layer 1: Pulse_ISR_Task<br/>Priority 4 (Highest)<br/>MAF + Q16.16 BL/MAD + Hysteresis<br/>Zero classifier logic"]
-    L1 -->|"Lock-free SPSC Ring<br/>256 x 32 B (8 KB)"| L2["Layer 2: Classify_Task<br/>Priority 2 (Medium)<br/>Pure 32-bit UDIV Q16.16<br/>Tree + 4-feat Linear + Poisson LUT"]
+    ADC["STM32L476RG ADC1+ADC2<br/>Dual 12-bit @ 5.000 MSPS (TIM2_TRGO)"] -->|"DMA1_Channel1 ADC_CDR<br/>Circular ping-pong 2x512x4 B<br/>+ ADC_AWD1 (1-shot/half)"| L1["Layer 1: Pulse_ISR_Task<br/>Priority 4 (Highest)<br/>Stride-4 scan + blk8 active window<br/>Zero classifier logic"]
+    L1 -->|"Lock-free SPSC Ring<br/>256 x 32 B (8 KB)"| L2["Layer 2: Classify_Task<br/>Priority 2 (Medium)<br/>Zero libgcc div Q16.16<br/>Tree + 4-feat Linear + Poisson LUT"]
     L2 -->|"SPSC Ring 64 x 24 B (1.5 KB)<br/>+ Double-buffered Seqlock"| L3["Layer 3: Telemetry_Task<br/>Priority 1 (Lowest)<br/>CRC-16/CCITT + Chunked Histograms<br/>+ Rolling FNV-1a Digest"]
-    L3 --> UART["USART2 Non-blocking TX<br/>0xA5 0x5A Framed Stream"]
+    L3 -->|"2 KB TXEIE / 64 B RXNEIE"| UART["USART2 @ 2.000 Mbaud<br/>0xA5 0x5A Framed TX + HP_CMD_* RX"]
 ```
 
-- **Strict layer isolation & zero priority inversion:** No shared mutexes across layers. `Pulse_ISR_Task` never calls the classifier and never blocks on Layers 2 or 3.
-- **STM32L476RG hardware target (`firmware/target_stm32l4/`):** Bare-metal RM0351 target running at **80 MHz** (ART Accelerator 0-wait-state Flash, 1 MB Flash, 128 KB physical SRAM with linker-enforced `< 32 KB` static cap, `100 µA/MHz` LDO / `39 µA/MHz` SMPS):
-  - `ADC1+ADC2` Dual Regular Simultaneous mode @ **5.000 MSPS**, paced by `TIM2_TRGO`.
-  - `DMA1_Channel1` circular ping-pong packing `ADC_CDR` (`2 × 512 × 4 B = 4,096 B`, `102.4 µs` half-transfer period).
-  - `ADC_AWD1` hardware Analog Watchdog monitoring Channel 1 at **0 CPU cycles** while idle, avoiding wasteful software polling between pulses.
-  - `USART2` non-blocking framed telemetry output.
-  - FreeRTOS static-only allocation (`configSUPPORT_DYNAMIC_ALLOCATION = 0`), `ARM_CM3` pure-integer port, and `WFI` low-power idle hook.
-- **QEMU CI emulation harness (`firmware/target_mps2_an386/`):** Automated CI emulation harness only (since QEMU lacks an STM32L476 machine model). `vApplicationTickHook()` triggers Handler-mode `DMA_HalfTransfer_IRQHandler` (NVIC IRQ0, `IPSR=16`, via `SCB_STIR`), waking `Pulse_ISR_Task` via `vTaskNotifyGiveFromISR()`. `vApplicationIdleHook()` executes `WFI` between bursts (`idle_wfi=19` on parity run).
-- **Pure integer math:** FreeRTOS uses the pure-integer `ARM_CM3` port (not `ARM_CM4F`), `Reset_Handler` disables `CPACR` CP10/CP11, and `q16_ratio_u32` uses pure 32-bit `UDIV` (no `__aeabi_uldivmod` / `__aeabi_ldivmod` in `layer2_classify_event`).
-- **Telemetry protocol (`0xA5 0x5A`, `CRC-16/CCITT-FALSE`, monotonic `seq_no`):**
-  - `0x01` `HP_MSG_SUMMARY` — counts, coincidence-corrected counts, `MCV`/`RDW`/`MPV`, anomaly bitmask, gain, diagnostics.
-  - `0x02` `HP_MSG_FLAGGED` — per-event class, Q0.8 confidence, contributing feature bitmask, and features (`24 B`).
-  - `0x03` `HP_MSG_HISTOGRAM` — resumable chunked bins (`4×32` RBC `0–254 fL`, `2×32` PLT `0–31.5 fL`).
-  - `0x04` `HP_MSG_LOG_DIGEST` — rolling FNV-1a 32-bit tamper-evident digest over all preceding wire frames.
-- **Built-in reliability features:** zero-extra-SRAM boot BIST (`firmware/common/selftest.c`, `--bist`), on-device **50 fL reference-bead gain calibration** (`--cal-bead`), compound-safe independent 32-bit anomaly flags (incl. `AUTO_DILUTION`, `AUTO_GAIN_REDUCE`, `PARTIAL_CLOG`, `BIST_FAIL`, `CALIBRATED`), mid-run `CH1_FAULT` full count & histogram zeroing, and consecutive silent-Ch2 latching (`ch2_consec_zero >= 12`).
+- **Real-time Layer 1 capture (`firmware/common/layer1_capture.c`):** Earlier per-sample polling required `~125 insns/pair` (~7.8× over the `16 cyc/pair` STM32L476RG budget). Redesigned `process_half_blk4()` scans idle regions at stride-4 (`~2.26 insns/pair` quiet, no `AWD1` required) and integrates only active pulse windows in 8-sample `blk8` boxcar steps with 2-sample peak-tip refinement, peak-relative tail cutoff + re-arm guard, and 3-half streak-debounced flat/rail fault detection. Non-4 tap modes (`1/2/8`) use the generic per-sample path.
+- **Race-free `ADC_AWD1` masking (`firmware/target_stm32l4/main_stm32l4.c`):** `ADC1_2_IRQHandler` clears `ADC_IER_AWD1IE` on the first hit so a channel held at `0` or `4095` fires **at most once per 102.4 µs DMA half** (zero starvation). `DMA1_Channel1_IRQHandler` (equal NVIC priority 5) clears `ADC_ISR_AWD1` and re-enables `AWD1IE` on half/full swap. Runtime window `[1, min(sat_level-1, bl1 + clamp(thr_hi, 12, 16))]` catches rail-low, rail-high, and `2.0 fL` platelets (`+20` counts).
+- **Interrupt-driven `USART2` @ 2.000 Mbaud (`firmware/target_stm32l4/stm32l4_hw.c`):** `BRR = 80 MHz / 2,000,000 = 40` exact (`0.00%` error, `200 KB/s` capacity — >20× headroom over ~990 B periodic reports and covers peak flagged traffic). Static `2,048 B` TX ring (`TXEIE`) + `64 B` RX ring (`RXNEIE`) carry framed `0xA5 0x5A` CRC-16/CCITT commands:
+  - `HP_CMD_START_RESET` (`0x10`) — clean run boundary reset across L1/L2/L3 (preserving bead-calibrated gain).
+  - `HP_CMD_CLEAR_FAULTS` (`0x11`) — clears latched channel faults (`CH1_FAULT`, `ch2_fault_latched`, saturation/drift/drop flags).
+  - `HP_CMD_REQUEST_SUMMARY` (`0x12`) — triggers an immediate snapshot/histogram/digest dump.
+- **Off-axis, Poisson & confidence upgrades (`firmware/common/layer2_classify.c`):**
+  - `OFF_AXIS` M-shaped cells increment **`rbc_count`** (they are physical RBCs) while staying **excluded from `rbc_hist`** so MCV/RDW remain unbiased.
+  - Coincidence recovery combines detected doublet conservation with a parameter-free Poisson geometric renewal estimator (`n_geom = obs_events² / obs_single`) and the 128-entry Flash Lambert-`W0` LUT (`τ = 10 µs`, max abs err `0.000250`), handling unresolved 3+-cell clusters without 64-bit libgcc divisions (uses reciprocal LUT multiply + cold `hp_udiv64_u32()`).
+  - Every classification gate (Bubble, Sat, Trunc, Noise, Off-axis, Coincident, Clear PLT, Clear RBC, Overlap) derives `confidence_q8` from its normalized Q16.16 margin through `HP_CONF_LUT[]` (no hard-coded per-gate constants like `245`/`232`).
+- **Telemetry protocol (`0xA5 0x5A`, `CRC-16/CCITT-FALSE`, monotonic `seq_no`):** `HP_MSG_SUMMARY` (`0x01`), `HP_MSG_FLAGGED` (`0x02`), chunked `HP_MSG_HISTOGRAM` (`0x03`, `4×32` RBC + `2×32` PLT), and rolling FNV-1a `HP_MSG_LOG_DIGEST` (`0x04`).
+- **QEMU CI emulation harness (`firmware/target_mps2_an386/`):** Automated CI only (Handler-mode NVIC IRQ0 `FromISR` wakeup, `WFI` idle hook `idle_wfi=19`). `tools/run_qemu_parity.py` supports both QEMU 8.2.2 and QEMU 11.x `-d in_asm,exec,nochain` trace formats (with built-in regex self-test).
 
 ---
 
@@ -64,120 +63,55 @@ flowchart LR
 
 ---
 
-## Highlights & Measured Trade-offs
+## Honest Accuracy, Detection Rates & Operating Envelope
 
-- **Overlap-zone classifier (`abstain_margin=1.00`, `firmware/common/model_params.h`):**
-  - Synthetic val / held-out (`n=2,000` each): `FP32 = Q16 = 99.25% / 99.35%` (`0.00%` quantization loss, `ECE = 0.0195 / 0.0209`).
-  - Waveform-extracted `overlap_heavy` (`n=367`): **`100.00%`** FP32 & Q16 (`ECE = 0.0130`, `cov = 99.7%`).
-  - Live `ambiguous_overlap`: **`282/290` matched `UNKNOWN` (`97.2%`)**, mean confidence `53.2%`.
-  - Baseline → Hybrid overlap-zone accuracy: `normal 25.0% → 100.0%`, `overlap_heavy 46.9% → 99.0%`, `off_axis_heavy 20.0% → 100.0%`, `domain_shift 42.9% → 97.1%`.
-  - 5-seed Monte Carlo domain shift (overall): **`83.8–87.5% → 98.9–100.0%`**.
-- **Full-stream FP32 vs Q16.16 error budget** (identical-window pulses; boundary threshold splits excluded): `dMCV ≤ 0.00001 fL`, `dRDW ≤ 0.083%`, `dMPV ≤ 0.00001 fL`, `dH ≤ 0.151 fL`, `dWeff ≤ 0.208 µs`, `dFF ≤ 0.0179`, `dSR ≤ 0.0326`.
-- **Coincidence doublet recovery (exact 2-cell conservation, `RawErr → CorErr` vs true RBC count):**
-  - `normal`: `-0.5% → +0.5%` | `high_count`: `-0.7% → +0.3%` | `very_high_conc`: `-33.2% → -8.2%` | `burst_20k`: `-50.6% → -16.1%` | `compound_high_conc_clog_macro`: `-38.9% → +0.6%`.
-- **On-device 50 fL bead calibration (`1.15×` gain shift):** test bench `13.26 → 0.09 fL` MCV error (`true=87.76 fL`); `demo.sh` `12.88 → 0.11 fL` (`true=84.65 fL`).
-- **Independent adversarial hidden generator (`tools/hidden_gen_sim.py`):**
-  - Passes triangle (`99.2–99.3%`), gamma-skew (`99.4%`), shot noise (`99.1%`), mid-run clog onset (`94.3%`), mid-run `CH1`/`CH2` disconnects (`98.9–99.7%`, `CH1` bins zeroed), bead-cal `0.88×/1.12×` shifts (`9.73 → 0.17 fL`, `10.64 → 0.09 fL`), and cuts true-Poisson `τ=7..18 µs` RBC error (`-50.1→-5.6%`, `-65.3→-21.1%`, `-75.9→-21.8%`, `-83.7→-24.2%`).
-  - Documented future work: heavy-tail Lorentzian pulses (`79.8%`, `PLT_R=64.8%`) and unimodal-looking platelet clumps (`clump_overlap`: `76.7%`, indistinguishable from giant single PLTs without higher-order shape features).
-- **QEMU timing & CPU reality check:** QEMU `mps2-an386` software TCG does not advance `DWT->CYCCNT` (reads `0`), so cycle counts come from `model/cycle_model.hpp` alongside exact non-BIST executed Thumb-2 instructions (`-d in_asm,exec,nochain -dfilter`, `HP_SKIP_BIST`):
-  - `layer2_classify_event`: **`222.7 insns/pulse`** (`2,895/13`; vs `324.0/pulse` incl. boot BIST).
-  - `layer1_process_half`: **`124.9 insns/sample-pair`** (`639,240/5,120`; vs `171.6/pair` incl. boot BIST).
-  - At **80 MHz** on **STM32L476RG**, L2 consumes only `1.7–6.1%` CPU (**`75.5–79.9 nJ/pulse`** LDO @ `3.0 V, 100 µA/MHz = 24.0 mW`; **`32.4–34.3 nJ/pulse`** SMPS @ `3.3 V, 39 µA/MHz = 10.3 mW`). **`ADC_AWD1` (`bl1 ± 2*thr_hi`)** cuts quiet-half CPU load sharply on `normal` (**`82.4% → 51.3%`**, `44.6%` quiet) and `high_count` (**`85.6% → 68.2%`**, `27.0%` quiet); peak `burst_20k` (`1.2%` quiet, ~2.4 pulses/half) remains `105.4%` in the unoptimized C cycle model (`106.3%` polling).
-- **STM32L476RG bare-metal target (`firmware/target_stm32l4/`):**
-  - Implements the RM0351 peripheral chain (`ADC1+ADC2` Dual Regular Simultaneous @ 5.000 MSPS via `TIM2_TRGO`, `DMA1_Channel1` circular ping-pong packing `ADC_CDR`, `ADC_AWD1` 0-cycle idle watchdog, `USART2` telemetry, ART Accelerator 0-wait-state Flash @ 80 MHz, linker-enforced `< 32 KB` SRAM).
-  - Build and audit zero-float / SRAM / div64 compliance directly via `make target-stm32l4 && make audit-stm32l4`.
+`tools/pulse_gen.py` now uses **true Poisson arrivals** (no forced `≥ 31 µs` inter-arrival gap; only dilute `bead_cal` keeps an isolation gap), so random coincidences appear in every test-bench stream. Both **detection rate (`Det% = matched / true_events`)** and **selective accuracy (`SelAcc%`)** are reported:
 
----
-
-## Prerequisites
-
-- **Host build, model, tests, plots & PDF:** `gcc`, `g++`, `make`, and `python3` (standard library only — no `pip` dependencies).
-- **ARM Cortex-M4 & QEMU target:** `arm-none-eabi-gcc`, `arm-none-eabi-binutils`, `arm-none-eabi-newlib`, and `qemu-system-arm`:
-  - Debian / Ubuntu: `sudo apt install gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi qemu-system-arm`
-  - Arch Linux: `sudo pacman -S arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib qemu-system-arm`
-  - Then fetch FreeRTOS-Kernel V11.1.0 into `third_party/`:
-    ```bash
-    make fetch-freertos
-    ```
+- **Core test bench (`make test`, true Poisson arrivals):**
+  - `low_count`: `Det=97.8%`, `SelAcc=96.7%`, `PLT_R=96.4%` (`MCV_e=0.35 fL`)
+  - `normal` (`~5.6k Hz` Poisson): `Det=88.9%`, `SelAcc=89.9%`, `PLT_R=87.1%` (`MCV_e=0.16 fL`, overlap `25.0% → 100.0%`)
+  - `high_count` (`10k Hz`): `Det=86.2%`, `SelAcc=84.8%`, `PLT_R=83.2%` (`MCV_e=0.26 fL`)
+  - `sustained_10k` (`0.10 s`, `10k Hz`): `Det=86.1%`, `SelAcc=85.6%`, `PLT_R=81.5%` (`MCV_e=0.24 fL`)
+  - `burst_20k` (`0.10 s`, `20k Hz` arrivals): `Det=76.4%` (`1,270/1,658`), `SelAcc=77.4%`, `PLT_R=67.2%` (`MCV_e=0.03 fL`)
+  - `ambiguous_overlap`: `226/269` matched `UNKNOWN` (`84.0%`, `227` emitted), mean conf `53.7%`
+  - **5-seed MC domain shift (overall):** baseline `75.8–81.0%` → hybrid **`82.0–89.7%`** under true Poisson arrivals.
+- **Coincidence recovery (`RawErr → CorErr` vs true RBC cell count, incl. unresolved 3+-cell clusters):**
+  - `normal`: `-21.0% → -6.1%` | `high_count`: `-34.6% → -6.0%` | `sustained_10k`: `-33.6% → -5.6%` | `very_high_conc`: `-66.7% → -6.4%` | `burst_20k`: `-53.1% → -13.0%` | `compound_high_conc_clog_macro`: `-78.9% → +7.9%`.
+- **Full-stream FP32 vs Q16.16 error budget** (identical-window pulses): `dMCV ≤ 0.000015 fL`, `dRDW ≤ 0.073%`, `dMPV ≤ 0.000012 fL`, `dH ≤ 0.61 fL`, `dWeff ≤ 0.53 µs`, `dFF ≤ 0.041`, `dSR ≤ 0.057`.
+- **On-device 50 fL bead calibration (`1.15×` gain shift):** test bench **`13.63 → 0.56 fL`** MCV error (`true=87.98 fL`); `demo.sh` **`11.52 → 0.81 fL`** (`true=85.77 fL`).
+- **Independent adversarial hidden generator (`make hidden-test` → `PASS=10 WARN=3 FAIL=3 INFO=2`):**
+  - Passes triangle (`99.2–99.3%`), gamma-skew (`99.7%`), shot noise (`99.4%`), mid-run clog (`93.5%`), mid-run `CH1`/`CH2` disconnects (`98.3–99.1%`, `CH1` bins zeroed), and bead-cal `0.88×/1.12×` shifts (`9.96→0.12 fL`, `10.45→0.19 fL`).
+  - True-Poisson `τ = 7 / 10 / 14 / 18 µs` RBC error: **`-40.7→-1.7%`**, **`-50.6→-9.0%`**, **`-67.5→-7.8%`**, **`-76.6→-6.3%`**.
+  - **Documented operating-envelope limits (`FAIL=3`):** heavy-tail Lorentzian pulses (`2_lorentzian`: `72.9%`, `PLT_R=68.2%`, `MCV_e=0.47 fL`), extreme overlap near paralyzable foldover (`6c_coinc_tau14`: `72.6%`; `6d_coinc_tau18`: `65.8%`, `λτ = 0.40 > 1/e = 0.368`), plus `5_plt_clumps` (`WARN`, `79.0%` — bimodal low-scatter clumps share `(h, s_ratio, W_eff)` with giant single PLTs).
+- **QEMU timing & CPU reality check:** QEMU `mps2-an386` TCG does not advance `DWT->CYCCNT` (reads `0`). Exact compiled Thumb-2 instruction counts from **`make bench-load` (`tools/bench_qemu_load.py`)**:
+  - `quiet`: **`2.26 L1 insns/pair` (`14.1%` @ 80 MHz)**
+  - `normal`: **`5.27 L1 insns/pair` (`33.0%`) + `290.5 L2 insns/ev` (`1.8%`) = `34.7%` total**
+  - `high_count`: **`5.79 L1 insns/pair` (`36.2%`) + `293.6 L2 insns/ev` (`2.7%`) = `38.9%` total**
+  - `burst_20k`: **`7.09 L1 insns/pair` (`44.3%`) + `301.7 L2 insns/ev` (`4.4%`) = `48.8%` total**
+  - DS10198 datasheet-based L2 energy @ 80 MHz (model, not silicon-measured): **`94.0–96.8 nJ/pulse`** LDO (`24.0 mW`) / **`40.3–41.5 nJ/pulse`** SMPS (`10.3 mW`).
+- **Pending real-hardware step (Nucleo-L476RG):** No physical board run is recorded in this repo yet. `main_stm32l4.c` enables `DWT->CYCCNT` and tracks both L1 (`g_l1_max_cycles`, `g_l1_sum_cycles`, `g_l1_half_calls`) and L2 (`max_classify_cycles`, `sum_classify_cycles`, `classify_calls`) cycles. Flash `build/hemopulse_stm32l4.elf` via `st-flash` / `openocd`, capture `USART2` at `2000000` baud (or read DWT variables via SWD), and verify pipeline/Flash wait-state overhead against the instruction-count numbers above.
 
 ---
 
-## Quick Start & Make Targets
+## Prerequisites & Quick Start
+
+- **Host build, model, tests, plots & PDF:** `gcc`, `g++`, `make`, `python3` (stdlib only).
+- **ARM Cortex-M4 & QEMU:** `arm-none-eabi-gcc`, `arm-none-eabi-binutils`, `arm-none-eabi-newlib`, `qemu-system-arm`, then `make fetch-freertos`.
 
 ```bash
-# Train offline FP32 reference & validate on synthetic + waveform overlap pulses (safe dry-run by default)
-python3 tools/train_classifier.py
-# Regenerate firmware/common/model_params.h with chosen abstention margin:
-python3 tools/train_classifier.py --abstain-margin 1.0 --write-header
-
-# Build Host C firmware + independent C++17 behavioural model
-make host model
-
-# Run 14-section C unit tests + 31-case automated test bench
-make test
-
-# Run standalone BIST and 50 fL reference-bead calibration on Host C
-./build/hemopulse_host --bist
-./build/hemopulse_host --in build/demo/domain_shift.bin --cal-bead build/demo/ref_beads_50fl.bin --out build/demo/cal_out.json
-
-# Build STM32L476RG @ 80 MHz bare-metal RM0351 ELF & run zero-float / <32 KB SRAM / div64 audit
-make target-stm32l4
-make audit-stm32l4
-
-# Build QEMU mps2-an386 CI emulation harness ELF, audit it, and run QEMU
-make audit-elf
-make qemu
-
-# Run 3-way Host == C++ == QEMU CI parity, binary CRC/histogram/FNV-1a checks, FreeRTOS stress tests, & exact non-BIST insn counts
-make parity-qemu
-
-# Run live compound, CH1/CH2 fault, ambiguous UNKNOWN, bead-cal, BIST, & UART FNV-1a demo
-make demo
-
-# Run independent adversarial hidden-generator stress suite
-make hidden-test
-
-# Regenerate vector SVG charts (docs/plots/*.svg) and 1-page printable PDF (docs/report_1page.pdf)
-make plots report-pdf
+make host model              # Build Host C firmware + C++17 model
+make test                    # 19-section unit tests + 32-case Poisson test bench + --use-awd1 check
+make target-stm32l4 audit-stm32l4   # STM32L476RG RM0351 ELF + zero-float / <32 KB SRAM / zero-div64 audit
+make audit-elf parity-qemu   # QEMU CI ELF audit + 3-way parity + FreeRTOS stress + 8.2/11.x insn counts
+make bench-load              # Reproducible QEMU Thumb-2 L1+L2 load benchmark (quiet/normal/10k/burst_20k)
+make hidden-test             # Independent adversarial hidden-generator suite
+make demo                    # Live compound, fault, UNKNOWN, bead-cal, BIST & FNV-1a demo
+make plots report-pdf        # Regenerate docs/plots/*.svg and docs/report_1page.pdf
 ```
 
 ---
 
-## Documentation & Deliverables
+## Documentation & Repository Layout
 
-- **[1-Page Technical Report (PDF)](docs/report_1page.pdf)** · [Markdown source](docs/report_1page.md)
-- **[5-Minute Pitch Deck & Speaker Script](docs/pitch_5min.md)**
-- **[Study Guide & Judge Q&A](docs/study_guide.md)**
-- **[Architecture Summary](docs/architecture.md)** · **[Pulse Model Spec](docs/pulse_model_spec.md)** · **[FMEA Table](docs/fmea.md)**
-- **[Vector Plots (`docs/plots/`)](docs/plots/)**
-
----
-
-## Repository Layout
-
-```text
-.
-├── docs/                        # 1-page report (MD + PDF), 5-min pitch, study guide, FMEA, spec, SVG plots
-├── firmware/
-│   ├── common/                  # Pure-C Q16.16 core: q16, spsc_ring, protocol, layer1/2/3, selftest, model_params.h
-│   ├── host/                    # Standalone host mock (dual-ADC/DMA/UART, --bist, --cal-bead, stall injection)
-│   ├── target_stm32l4/          # Primary STM32L476RG @ 80 MHz RM0351 target (ADC1+2, TIM2, DMA1_Ch1, AWD1, USART2)
-│   └── target_mps2_an386/       # QEMU CI emulation harness only (no STM32L476 machine in QEMU)
-├── model/                       # Independent C++17 behavioural model + STM32L476RG @ 80 MHz cycle/energy estimator
-├── tools/                       # pulse_gen.py, hidden_gen_sim.py, train_classifier.py, test_q16_bounds.c,
-│                                # audit_elf.py, run_testbench.py, run_qemu_parity.py,
-│                                # demo.sh, generate_plots.py, build_report_pdf.py
-└── Makefile
-```
-
----
-
-## Key Engineering Bugs Caught by the Test Bench
-
-1. **Seqlock double-buffer off-by-one** (`layer2_classify.c`) — writer and reader indexed opposite buffers until caught as `samples_processed=0`.
-2. **M-shape generator double-negative** (`pulse_gen.py`) — `exp(+4.5)` shrank synthetic off-axis pulses 90×.
-3. **`.ARM.exidx` overlap** (`mps2_an386.ld`) — `libgcc` unwind sections collided with `.data` LMA; fixed with `/DISCARD/`.
-4. **Layer 3 retry duplicate frame** (`layer3_telemetry.c`) — retrying `publish_log_digest()` after partial flush emitted duplicate frames; fixed via `pending_kind`.
-5. **Mid-run `CH1_FAULT` histogram leak** (`layer2_classify.c` & `main_host.c`) — finalized snapshot & zeroed bins before emitting `HP_MSG_HISTOGRAM`.
-6. **Mid-run noisy-flat `CH2` disconnect** (`layer2_classify.c`) — cumulative 50% ratio missed `99/199 = 49.7%`; fixed with `ch2_consec_zero >= 12`.
-7. **Merged `TRUNC_END` pulse trains counted as `SAT`** (`layer2_classify.c`) — collapsed `coinc_loss_pct` at `τ = 18 µs`; separated unclipped `TRUNC_END` → `COINCIDENT`.
+- **[1-Page Technical Report (PDF)](docs/report_1page.pdf)** · [Markdown source](docs/report_1page.md) · **[5-Minute Pitch](docs/pitch_5min.md)** · **[Study Guide](docs/study_guide.md)** · **[Architecture](docs/architecture.md)** · **[FMEA](docs/fmea.md)** · **[CI Workflow](.github/workflows/ci.yml)**
+- `firmware/common/` (pure-C Q16.16 core, `hp_cmd_decoder`, fast-scan L1, Poisson/calibrated L2, L3, BIST) · `firmware/target_stm32l4/` (primary STM32L476RG RM0351 target) · `firmware/target_mps2_an386/` (QEMU CI harness only) · `firmware/host/` (host mock + `--use-awd1`) · `model/` (C++17 bit-exact model) · `tools/` (generators, tests, audits, `bench_qemu_load.py`, plots & PDF).

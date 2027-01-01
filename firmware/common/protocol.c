@@ -51,3 +51,56 @@ uint32_t hp_pack_frame(uint8_t *out_buf, uint32_t out_cap,
     out_buf[9u + payload_len] = (uint8_t)((crc >> 8) & 0xFFu);
     return total;
 }
+
+void hp_cmd_decoder_init(HpCmdDecoder *dec) {
+    dec->state = 0u;
+    dec->pos = 0u;
+    dec->expected_len = 0u;
+}
+
+uint8_t hp_cmd_decoder_feed(HpCmdDecoder *dec, uint8_t byte) {
+    if (dec->state == 0u) {
+        if (byte == HP_FRAME_SYNC0) {
+            dec->buf[0] = byte;
+            dec->pos = 1u;
+            dec->state = 1u;
+        }
+        return 0u;
+    }
+    if (dec->state == 1u) {
+        if (byte == HP_FRAME_SYNC1) {
+            dec->buf[1] = byte;
+            dec->pos = 2u;
+            dec->state = 2u;
+        } else if (byte != HP_FRAME_SYNC0) {
+            dec->state = 0u;
+            dec->pos = 0u;
+        }
+        return 0u;
+    }
+    if (dec->pos >= (uint16_t)sizeof(dec->buf)) {
+        hp_cmd_decoder_init(dec);
+        return 0u;
+    }
+    dec->buf[dec->pos++] = byte;
+    if (dec->pos == 8u) {
+        uint16_t plen = (uint16_t)dec->buf[6] | (uint16_t)((uint16_t)dec->buf[7] << 8);
+        uint32_t total = 8u + (uint32_t)plen + 2u;
+        if (dec->buf[2] != HP_PROTO_VERSION || total > (uint32_t)sizeof(dec->buf)) {
+            hp_cmd_decoder_init(dec);
+            return 0u;
+        }
+        dec->expected_len = (uint16_t)total;
+    } else if (dec->pos > 8u && dec->pos == dec->expected_len) {
+        uint16_t plen = (uint16_t)dec->buf[6] | (uint16_t)((uint16_t)dec->buf[7] << 8);
+        uint16_t got_crc = (uint16_t)dec->buf[8u + plen] |
+                           (uint16_t)((uint16_t)dec->buf[9u + plen] << 8);
+        uint16_t exp_crc = hp_crc16_ccitt(&dec->buf[2], 6u + (uint32_t)plen);
+        uint8_t msg_type = dec->buf[3];
+        hp_cmd_decoder_init(dec);
+        if (got_crc == exp_crc) {
+            return msg_type;
+        }
+    }
+    return 0u;
+}

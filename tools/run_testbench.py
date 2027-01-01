@@ -362,6 +362,8 @@ def score_events(meta: Dict, ev_rows: List[Dict[str, str]]) -> Dict:
 
 def true_cell_counts(meta: Dict) -> Tuple[int, int, int]:
     """Return (true_rbc_cells, true_plt_cells, true_total_cells) expanding COINCIDENT subtypes."""
+    if "true_rbc_cells" in meta and "true_plt_cells" in meta:
+        return int(meta["true_rbc_cells"]), int(meta["true_plt_cells"]), int(meta["true_total_cells"])
     rbc_c = 0
     plt_c = 0
     tot_c = 0
@@ -369,7 +371,7 @@ def true_cell_counts(meta: Dict) -> Tuple[int, int, int]:
         nc = int(t.get("n_cells", 1))
         tot_c += nc
         tc = t["true_class"]
-        if tc == "RBC":
+        if tc in ("RBC", "OFF_AXIS"):
             rbc_c += 1
         elif tc == "PLT":
             plt_c += 1
@@ -420,7 +422,7 @@ def main() -> int:
     for cond in pulse_gen.ALL_CONDITIONS:
         if cond == "bead_cal":
             continue
-        dur = 0.10 if cond == "burst_20k" else 0.05
+        dur = 0.10 if cond in ("burst_20k", "sustained_10k") else 0.05
         cases.append((cond, pulse_gen.make_condition_spec(cond, "med", "nom", seed=42, duration_s=dur)))
     for nl in ("low", "high"):
         cases.append((f"normal_{nl}_noise", pulse_gen.make_condition_spec("normal", nl, "nom", seed=77, duration_s=0.05)))
@@ -437,8 +439,8 @@ def main() -> int:
     report_cases = []
     saved_hists: Dict[str, Dict[str, List[int]]] = {}
 
-    print(f"{'Condition':<32} {'Ev(T/D)':>9} {'SelAcc':>7} {'PLT_R':>6} {'MCV_e':>6} {'RDW_e':>6} {'Eq':>4} {'Flags':<30}")
-    print("-" * 116)
+    print(f"{'Condition':<32} {'Ev(T/D)':>9} {'Det%':>6} {'SelAcc':>7} {'PLT_R':>6} {'MCV_e':>6} {'RDW_e':>6} {'Eq':>4} {'Flags':<28}")
+    print("-" * 124)
 
     for tag, spec in cases:
         prefix = os.path.join(DATA_DIR, tag)
@@ -494,7 +496,8 @@ def main() -> int:
         flag_str = ",".join(got_flags) if got_flags else "-"
         if missing_flags:
             flag_str += f" [MISS:{','.join(missing_flags)}]"
-        print(f"{tag:<32} {sc['true_total']:>4}/{sc['detected']:<4} "
+        det_pct = (sc["matched"] / max(1, sc["true_total"])) * 100.0 if sc["true_total"] > 0 else 100.0
+        print(f"{tag:<32} {sc['true_total']:>4}/{sc['detected']:<4} {det_pct:>5.1f}% "
               f"{sc['selective_acc_pct']:>6.1f}% {sc['plt_recall_pct']:>5.1f}% "
               f"{mcv_err:>6.2f} {rdw_err:>6.2f} {'OK' if eq_ok else 'NO':>4} {flag_str}")
 
@@ -628,7 +631,7 @@ def main() -> int:
     print("\n=== Coincidence Correction vs Ground-Truth Cell Counts ===")
     print(f"{'Condition':<30} {'TrueRBC':>8} {'RawRBC':>7} {'CorRBC':>7} {'RawErr%':>8} {'CorErr%':>8} {'Loss%':>6}")
     coinc_rows = []
-    for tag in ("normal", "high_count", "very_high_conc", "burst_20k", "compound_high_conc_clog_macro"):
+    for tag in ("normal", "high_count", "sustained_10k", "very_high_conc", "burst_20k", "compound_high_conc_clog_macro"):
         meta = json.load(open(os.path.join(DATA_DIR, f"{tag}.json"), encoding="utf-8"))
         c_sum = json.load(open(os.path.join(OUT_DIR, f"{tag}_host.json"), encoding="utf-8"))
         true_rbc, true_plt, true_cells = true_cell_counts(meta)
@@ -806,11 +809,47 @@ def main() -> int:
             "dmcv_fl": round(dm, 6), "drdw_pct": round(dr, 6), "dmpv_fl": round(dp, 6),
         })
 
-    # 9. Explicit STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse table (Polling vs ADC_AWD1)
-    print("\n=== Estimated STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse (Polling vs ADC_AWD1) ===")
-    print(f"{'Condition':<14} {'Rate(ev/s)':>10} {'Poll@80M':>9} {'AWD1_L1':>8} {'L2@80M':>7} {'AWD1_Tot@80M':>13} {'E_LDO(nJ)':>10} {'E_SMPS(nJ)':>11}")
+    # 9. End-to-end STM32L4 ADC_AWD1 watchdog capture path check (incl. 2.0-2.4 fL PLTs)
+    print("\n=== End-to-End ADC_AWD1 Watchdog Path Verification ===")
+    tiny_spec = pulse_gen.make_condition_spec("low_count", "low", "low", seed=314, duration_s=0.05)
+    tiny_spec.rbc_frac = 0.0
+    tiny_spec.overlap_frac = 0.0
+    tiny_spec.off_axis_frac = 0.0
+    tiny_spec.plt_mean_fl = 2.2
+    tiny_spec.plt_std_fl = 0.15
+    tiny_spec.plt_min_fl = 2.0
+    tiny_spec.plt_max_fl = 2.4
+    tiny_bin, tiny_json = pulse_gen.write_stream(os.path.join(DATA_DIR, "tiny_plt_2fl_awd"), tiny_spec)
+    tiny_meta = json.load(open(tiny_json, encoding="utf-8"))
+    awd_ok = True
+    for awd_tag in ("normal", "sustained_10k", "burst_20k", "ch1_fault", "tiny_plt_2fl_awd"):
+        bp = os.path.join(DATA_DIR, f"{awd_tag}.bin")
+        awd_sum, _, awd_csv, _, _ = run_case(f"{awd_tag}_awd1", bp, extra_host=["--use-awd1"], run_model=False)
+        if awd_tag == "ch1_fault":
+            ok_c = (awd_sum["active_flags"] & (1 << 9)) != 0 and awd_sum["rbc_count"] == 0
+            print(f"  AWD1 {awd_tag:<16}: awd_irq={awd_sum['awd_irq_cnt']:>4} ch1_fault_ok={ok_c}")
+            if not ok_c:
+                awd_ok = False
+        elif awd_tag == "tiny_plt_2fl_awd":
+            tsc = score_events(tiny_meta, read_events_csv(awd_csv))
+            ok_c = tsc["plt_recall_pct"] >= 85.0
+            print(f"  AWD1 {awd_tag:<16}: ev={tsc['true_total']}/{tsc['detected']} PLT_R={tsc['plt_recall_pct']:.1f}% awd_irq={awd_sum['awd_irq_cnt']}")
+            if not ok_c:
+                awd_ok = False
+        else:
+            ref_sum = json.load(open(os.path.join(OUT_DIR, f"{awd_tag}_host.json"), encoding="utf-8"))
+            ok_c = (awd_sum["rbc_count"] == ref_sum["rbc_count"] and awd_sum["plt_count"] == ref_sum["plt_count"])
+            print(f"  AWD1 {awd_tag:<16}: rbc={awd_sum['rbc_count']}/{ref_sum['rbc_count']} plt={awd_sum['plt_count']}/{ref_sum['plt_count']} awd_irq={awd_sum['awd_irq_cnt']} quiet={awd_sum['awd_quiet_halves']} ok={ok_c}")
+            if not ok_c:
+                awd_ok = False
+    if not awd_ok:
+        all_ok = False
+
+    # 10. Explicit STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse table (Polling vs ADC_AWD1)
+    print("\n=== Estimated STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse (Fast-Scan vs ADC_AWD1) ===")
+    print(f"{'Condition':<14} {'Rate(ev/s)':>10} {'Scan@80M':>9} {'AWD1_L1':>8} {'L2@80M':>7} {'AWD1_Tot@80M':>13} {'E_LDO(nJ)':>10} {'E_SMPS(nJ)':>11}")
     cpu_rows = []
-    for tag in ("normal", "high_count", "burst_20k"):
+    for tag in ("normal", "high_count", "sustained_10k", "burst_20k"):
         cpp_s = json.load(open(os.path.join(OUT_DIR, f"{tag}_cpp.json"), encoding="utf-8"))
         dur_s = cpp_s["samples_processed"] / 5_000_000.0
         rate = cpp_s["total_events"] / dur_s

@@ -63,6 +63,10 @@ q16_16_t q16_div_sat(q16_16_t a, q16_16_t b);
 /* Ratio of two unsigned 32-bit integers returned directly in Q16.16. */
 q16_16_t q16_ratio_u32(uint32_t num, uint32_t den);
 
+/* Exact unsigned 64-by-32 integer division (zero __aeabi_uldivmod dependency).
+ * Used strictly on cold snapshot/index paths (1x per ~100 ms). */
+uint64_t hp_udiv64_u32(uint64_t num, uint32_t den);
+
 /* Exact integer floor square root for uint64_t (zero float, deterministic). */
 uint32_t hp_isqrt_u64(uint64_t n);
 

@@ -413,7 +413,7 @@ def generate_adversarial_stream(sc: AdvScenario) -> Tuple[array.array, Dict]:
             left, _ = _add_pulse(sc.shape, ch1, ch2, float(t_s), amp1, amp2, fwhm)
 
         eff_cls = "SAT" if (amp1 + NOMINAL_BASELINE + sc.baseline_offset >= ADC_SAT_LEVEL) else cls
-        rbc_c = 1 if cls == "RBC" else 0
+        rbc_c = 1 if cls in ("RBC", "OFF_AXIS") else 0
         plt_c = 1 if cls == "PLT" else 0
 
         # True Poisson superposition: merge overlapping arrivals within tau_us into COINCIDENT
@@ -674,7 +674,7 @@ def main() -> int:
     coinc_summary = []
 
     header = (
-        f"{'Scenario':<18} {'Shape':<10} {'Ev(T/D)':>9} {'SelAcc%':>8} "
+        f"{'Scenario':<18} {'Shape':<10} {'Ev(T/D)':>9} {'Det%':>6} {'SelAcc%':>8} "
         f"{'PLT_R%':>7} {'MCV_e':>6} {'Flags':<28} {'Status':<6}"
     )
     print(header)
@@ -816,8 +816,9 @@ def main() -> int:
         if len(flag_str) > 27:
             flag_str = flag_str[:24] + "..."
         ev_str = f"{scored['true_total']}/{scored['detected']}"
+        det_pct = (scored["matched"] / max(1, scored["true_total"])) * 100.0 if scored["true_total"] else 100.0
         print(
-            f"{sc.name:<18} {sc.shape:<10} {ev_str:>9} {scored['selective_acc_pct']:>7.1f}% "
+            f"{sc.name:<18} {sc.shape:<10} {ev_str:>9} {det_pct:>5.1f}% {scored['selective_acc_pct']:>7.1f}% "
             f"{scored['plt_recall_pct']:>6.1f}% {mcv_err:>6.2f} {flag_str:<28} {status:<6}"
         )
 

@@ -24,7 +24,30 @@ static void usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s --in <stream.bin> [--out <summary.json>] [--events <events.csv>] "
             "[--uart-out <frames.bin>] [--maf-taps 1|2|4|8] [--baseline-mode] "
-            "[--stall-l3] [--stall-l2-ms <ms>] [--bist] [--cal-bead <bead.bin>]\n", prog);
+            "[--use-awd1] [--stall-l3] [--stall-l2-ms <ms>] [--bist] [--cal-bead <bead.bin>]\n", prog);
+}
+
+/* Simulate STM32L4 hardware ADC_AWD1 comparator on raw Ch1 samples with single-hit
+ * AWD1IE masking per DMA half-buffer (matches stm32l4_hw.c / main_stm32l4.c). */
+static uint8_t sim_awd1_check(const AdcSamplePair *half, uint32_t n,
+                              int32_t bl1, uint16_t thr_hi, uint16_t sat_level,
+                              uint32_t *awd_irq_cnt_io) {
+    int32_t off = (int32_t)thr_hi;
+    int32_t hi;
+    uint32_t i;
+    if (off < 12) off = 12;
+    if (off > 16) off = 16;
+    hi = bl1 + off;
+    if (hi >= (int32_t)sat_level) hi = (int32_t)sat_level - 1;
+    for (i = 0u; i < n; ++i) {
+        int32_t r1 = (int32_t)half[i].ch1;
+        if (r1 < 1 || r1 >= hi) {
+            /* Hardware latches hit and masks AWD1IE until next DMA half swap. */
+            if (awd_irq_cnt_io != NULL) (*awd_irq_cnt_io)++;
+            return 1u;
+        }
+    }
+    return 0u;
 }
 
 static uint32_t drain_layer2(FILE *ev_fp) {
@@ -129,6 +152,9 @@ int main(int argc, char **argv) {
     const char *cal_bead_path = NULL;
     uint8_t maf_taps = 4u;
     uint8_t baseline_mode = 0u;
+    int use_awd1 = 0;
+    uint32_t awd_irq_cnt = 0u;
+    uint32_t awd_quiet_halves = 0u;
     int stall_l3 = 0;
     int run_bist = 0;
     int bist_ok = 1;
@@ -149,6 +175,8 @@ int main(int argc, char **argv) {
             maf_taps = (uint8_t)atoi(argv[++i]);
         } else if (strcmp(argv[i], "--baseline-mode") == 0) {
             baseline_mode = 1u;
+        } else if (strcmp(argv[i], "--use-awd1") == 0) {
+            use_awd1 = 1;
         } else if (strcmp(argv[i], "--stall-l3") == 0) {
             stall_l3 = 1;
         } else if (strcmp(argv[i], "--stall-l2-ms") == 0 && i + 1 < argc) {
@@ -263,7 +291,16 @@ int main(int argc, char **argv) {
         (void)dma_idx;
 
         /* Layer 1 (highest priority): never blocked by Layer 2 or 3. */
-        layer1_process_half(&g_l1, half, chunk, &g_event_ring);
+        if (use_awd1 != 0) {
+            uint8_t hit = sim_awd1_check(half, chunk, g_l1.bl1_q16 >> 16,
+                                         g_l1.thr_hi_cur, g_l1.cfg.sat_level, &awd_irq_cnt);
+            if (hit == 0u && g_l1.state == 0u && g_l1.rearm_active == 0u && g_l1.idle_samples >= 128u) {
+                awd_quiet_halves++;
+            }
+            layer1_process_half_awd(&g_l1, half, chunk, hit, &g_event_ring);
+        } else {
+            layer1_process_half(&g_l1, half, chunk, &g_event_ring);
+        }
 
         /* Layer 2 (medium priority): pauses only during injected stall test. */
         if (stall_l2_ms == 0u || off < stall_start || off >= stall_end) {
@@ -362,6 +399,8 @@ int main(int argc, char **argv) {
                 "  \"inv_gain_fl_per_cnt_q16\": %d,\n"
                 "  \"log_digest\": %u,\n"
                 "  \"tx_partial_retries\": %u,\n"
+                "  \"awd_irq_cnt\": %u,\n"
+                "  \"awd_quiet_halves\": %u,\n"
                 "  \"rbc_hist\": [",
                 snap.samples_processed, snap.total_events, snap.rbc_count, snap.plt_count,
                 snap.rbc_count_corrected, snap.plt_count_corrected, snap.coincident_count,
@@ -371,7 +410,7 @@ int main(int argc, char **argv) {
                 snap.l1_drop_cnt, snap.l1_overrun_cnt, snap.l2_telem_drop_cnt,
                 (uint32_t)g_l1.max_ring_depth, g_l3.frames_sent, g_uart.len,
                 static_ram_bytes, bist_ok, bist_mask, snap.inv_gain_fl_per_cnt_q16,
-                g_l3.log_hash, g_l3.tx_partial_retries);
+                g_l3.log_hash, g_l3.tx_partial_retries, awd_irq_cnt, awd_quiet_halves);
         for (bi = 0u; bi < HP_RBC_HIST_BINS; ++bi) {
             fprintf(fout, "%s%u", (bi == 0u) ? "" : ",", g_l2.rbc_hist[bi]);
         }

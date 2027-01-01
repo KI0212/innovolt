@@ -85,6 +85,13 @@ int layer2_calibrate_from_bead(Layer2State *st, const PulseEvent *bead_ev,
 /* Record rolling FNV-1a telemetry digest for inclusion in StatsSnapshot. */
 void layer2_set_log_digest(Layer2State *st, uint32_t digest);
 
+/* Clear latched channel faults (incl. ch2_fault_latched) without resetting counts. */
+void layer2_clear_faults(Layer2State *st);
+
+/* Reset Layer 2 counts, histograms, windows, and flags for a new run while
+ * preserving active calibration gain (inv_gain_fl_per_cnt_q16) and baseline_mode. */
+void layer2_reset_run(Layer2State *st);
+
 /* Classify one isolated PulseEvent in pure Q16.16 fixed point (zero float). */
 void layer2_classify_event(Layer2State *st, const PulseEvent *ev,
                            uint32_t l1_health_flags,

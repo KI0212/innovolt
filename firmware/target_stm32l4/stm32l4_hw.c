@@ -51,10 +51,28 @@ void stm32l4_clock_80mhz_init(void) {
     }
 }
 
+#define USART2_TX_RING_CAP  2048u
+#define USART2_RX_RING_CAP  64u
+
+static uint8_t           g_usart2_tx_buf[USART2_TX_RING_CAP];
+static volatile uint32_t g_usart2_tx_head = 0u;
+static volatile uint32_t g_usart2_tx_tail = 0u;
+static volatile uint32_t g_usart2_tx_drop = 0u;
+
+static uint8_t           g_usart2_rx_buf[USART2_RX_RING_CAP];
+static volatile uint32_t g_usart2_rx_head = 0u;
+static volatile uint32_t g_usart2_rx_tail = 0u;
+
 void stm32l4_usart2_init(void) {
     uint32_t moder;
     uint32_t ospeedr;
     uint32_t afrl;
+
+    g_usart2_tx_head = 0u;
+    g_usart2_tx_tail = 0u;
+    g_usart2_tx_drop = 0u;
+    g_usart2_rx_head = 0u;
+    g_usart2_rx_tail = 0u;
 
     /* Enable GPIOA (AHB2) and USART2 (APB1) clocks. */
     RCC_AHB2ENR |= RCC_AHB2ENR_GPIOAEN;
@@ -69,7 +87,7 @@ void stm32l4_usart2_init(void) {
 
     ospeedr = GPIOA_OSPEEDR;
     ospeedr &= ~((0x3u << (2u * 2u)) | (0x3u << (3u * 2u)));
-    ospeedr |= (0x2u << (2u * 2u)) | (0x2u << (3u * 2u));
+    ospeedr |= (0x3u << (2u * 2u)) | (0x3u << (3u * 2u)); /* Very high speed for 2 Mbaud */
     GPIOA_OSPEEDR = ospeedr;
 
     afrl = GPIOA_AFRL;
@@ -77,20 +95,71 @@ void stm32l4_usart2_init(void) {
     afrl |= (7u << (2u * 4u)) | (7u << (3u * 4u));
     GPIOA_AFRL = afrl;
 
-    /* Disable USART2 during configuration; 80 MHz / 115200 = 694.44 -> BRR = 694. */
+    /* Disable USART2 during configuration; 80 MHz / 2,000,000 = 40 exact (0.00% err). */
     USART2_CR1 = 0u;
-    USART2_BRR = 694u;
-    USART2_CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_UE;
+    USART2_BRR = STM32L4_HCLK_HZ / STM32L4_USART2_BAUD;
+    USART2_CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE | USART_CR1_UE;
 }
 
 uint32_t stm32l4_usart2_write_nonblock(const uint8_t *data, uint32_t len, void *ctx) {
-    uint32_t i = 0u;
+    uint32_t h = __atomic_load_n(&g_usart2_tx_head, __ATOMIC_RELAXED);
+    uint32_t t = __atomic_load_n(&g_usart2_tx_tail, __ATOMIC_ACQUIRE);
+    uint32_t avail = USART2_TX_RING_CAP - (h - t);
+    uint32_t take = (len < avail) ? len : avail;
+    uint32_t i;
     (void)ctx;
-    while (i < len && (USART2_ISR & USART_ISR_TXE) != 0u) {
-        USART2_TDR = (uint32_t)data[i];
-        i++;
+
+    for (i = 0u; i < take; ++i) {
+        g_usart2_tx_buf[(h + i) & (USART2_TX_RING_CAP - 1u)] = data[i];
     }
-    return i;
+    if (take > 0u) {
+        __atomic_store_n(&g_usart2_tx_head, h + take, __ATOMIC_RELEASE);
+        USART2_CR1 |= USART_CR1_TXEIE;
+    } else if (len > 0u) {
+        g_usart2_tx_drop++;
+    }
+    return take;
+}
+
+int stm32l4_usart2_read_byte(uint8_t *out_byte) {
+    uint32_t t = __atomic_load_n(&g_usart2_rx_tail, __ATOMIC_RELAXED);
+    uint32_t h = __atomic_load_n(&g_usart2_rx_head, __ATOMIC_ACQUIRE);
+    if (h == t) {
+        return 0;
+    }
+    *out_byte = g_usart2_rx_buf[t & (USART2_RX_RING_CAP - 1u)];
+    __atomic_store_n(&g_usart2_rx_tail, t + 1u, __ATOMIC_RELEASE);
+    return 1;
+}
+
+uint32_t stm32l4_usart2_tx_drops(void) {
+    return __atomic_load_n(&g_usart2_tx_drop, __ATOMIC_RELAXED);
+}
+
+void stm32l4_usart2_irq_handler(void) {
+    uint32_t isr = USART2_ISR;
+    if ((isr & USART_ISR_ORE) != 0u) {
+        USART2_ICR = USART_ICR_ORECF;
+    }
+    if ((isr & USART_ISR_RXNE) != 0u) {
+        uint8_t b = (uint8_t)(USART2_RDR & 0xFFu);
+        uint32_t h = __atomic_load_n(&g_usart2_rx_head, __ATOMIC_RELAXED);
+        uint32_t t = __atomic_load_n(&g_usart2_rx_tail, __ATOMIC_ACQUIRE);
+        if ((h - t) < USART2_RX_RING_CAP) {
+            g_usart2_rx_buf[h & (USART2_RX_RING_CAP - 1u)] = b;
+            __atomic_store_n(&g_usart2_rx_head, h + 1u, __ATOMIC_RELEASE);
+        }
+    }
+    if ((USART2_CR1 & USART_CR1_TXEIE) != 0u && (isr & USART_ISR_TXE) != 0u) {
+        uint32_t t = __atomic_load_n(&g_usart2_tx_tail, __ATOMIC_RELAXED);
+        uint32_t h = __atomic_load_n(&g_usart2_tx_head, __ATOMIC_ACQUIRE);
+        if (t != h) {
+            USART2_TDR = (uint32_t)g_usart2_tx_buf[t & (USART2_TX_RING_CAP - 1u)];
+            __atomic_store_n(&g_usart2_tx_tail, t + 1u, __ATOMIC_RELEASE);
+        } else {
+            USART2_CR1 &= ~USART_CR1_TXEIE;
+        }
+    }
 }
 
 static void adc_wakeup_and_calibrate(volatile uint32_t *cr, volatile uint32_t *isr) {
@@ -127,8 +196,9 @@ void stm32l4_awd1_set_window(int32_t low_cnt, int32_t high_cnt) {
     }
     lo = (uint32_t)low_cnt;
     hi = (uint32_t)high_cnt;
+    /* Update thresholds only; do NOT clear ADC_ISR_AWD1 from task context to avoid
+     * dropping a live crossing in the current DMA half-buffer (cleared/re-armed in DMA ISR). */
     ADC1_TR1 = (hi << 16) | lo;
-    ADC1_ISR = ADC_ISR_AWD1;
 }
 
 void stm32l4_adc_dma_init(AdcSamplePair *dma_buf, uint32_t total_pairs) {
@@ -192,8 +262,10 @@ void stm32l4_adc_dma_init(AdcSamplePair *dma_buf, uint32_t total_pairs) {
                 (5u << ADC_CFGR_AWD1CH_SHIFT);
     ADC2_CFGR = ADC_CFGR_RES_12BIT | ADC_CFGR_OVRMOD;
 
-    /* Default AWD1 window around nominal 256-count baseline before firmware updates it. */
-    stm32l4_awd1_set_window(256 - 24, 256 + 24);
+    /* Default AWD1 window [1, 256 + 16]: catches rail-low (0), rail-high (4095),
+     * and 2.0 fL platelets (+20 counts above 256-count baseline). */
+    stm32l4_awd1_set_window(1, 256 + 16);
+    ADC1_ISR = ADC_ISR_AWD1;
     ADC1_IER = ADC_IER_AWD1IE;
 
     /* 7. Configure TIM2 to emit Update Event TRGO at 80 MHz / ((0+1)*(15+1)) = 5.000 MSPS. */

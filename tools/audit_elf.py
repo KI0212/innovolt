@@ -45,14 +45,18 @@ def derive_readelf(objdump_path: str) -> str:
     return "arm-none-eabi-readelf"
 
 
-def audit_func_divs(dis_out: str, funcs: tuple[str, ...]) -> dict[str, dict[str, int]]:
-    counts: dict[str, dict[str, int]] = {fn: {} for fn in funcs}
+def audit_all_fw_divs(dis_out: str, prefixes: tuple[str, ...]) -> dict[str, dict[str, int]]:
+    counts: dict[str, dict[str, int]] = {}
     cur_fn: str | None = None
     for line in dis_out.splitlines():
         hm = FUNC_HDR_RE.match(line)
         if hm:
             name = hm.group(1)
-            cur_fn = name if name in counts else None
+            if name.startswith(prefixes):
+                cur_fn = name
+                counts.setdefault(cur_fn, {})
+            else:
+                cur_fn = None
             continue
         if cur_fn is None:
             continue
@@ -173,25 +177,36 @@ def main() -> int:
     else:
         print("PASS: 0 FPU/VFP instructions found.")
 
-    div_counts = audit_func_divs(dis_out, ("layer2_classify_event", "layer1_process_half"))
-    print("=== Per-Function libgcc Division Calls ===")
-    for fn, calls in div_counts.items():
+    fw_prefixes = ("layer1_", "layer2_", "layer3_", "q16_", "hp_",
+                   "process_half_", "consume_active_", "update_health_",
+                   "compute_rbc_", "compute_plt_")
+    div_counts = audit_all_fw_divs(dis_out, fw_prefixes)
+    print("=== All Core Firmware libgcc Division Calls ===")
+    all_div64: dict[str, dict[str, int]] = {}
+    any_div = False
+    for fn in sorted(div_counts):
+        calls = div_counts[fn]
         if calls:
+            any_div = True
             summary = ", ".join(f"{k}={v}" for k, v in sorted(calls.items()))
-        else:
-            summary = "none"
-        print(f"  {fn}: {summary}")
+            print(f"  {fn}: {summary}")
+        d64 = {k: v for k, v in calls.items() if k in DIV64_SYMS}
+        if d64:
+            all_div64[fn] = d64
+    if not any_div:
+        print("  none (0 libgcc division calls across all core firmware functions)")
 
-    l2_div64 = {k: v for k, v in div_counts["layer2_classify_event"].items() if k in DIV64_SYMS}
-    if l2_div64:
-        detail = ", ".join(f"{k}={v}" for k, v in sorted(l2_div64.items()))
+    # Also check globally whether __aeabi_uldivmod / __aeabi_ldivmod even got linked
+    linked_div64 = [s for s in DIV64_SYMS if re.search(rf"\b{s}\b", nm_out)]
+    if all_div64 or linked_div64:
+        detail = f"callers={all_div64}, linked_syms={linked_div64}"
         if args.forbid_l2_div64:
-            print(f"FAIL: layer2_classify_event calls 64-bit libgcc division: {detail}")
+            print(f"FAIL: 64-bit libgcc division found in core firmware ELF: {detail}")
             failed = True
         else:
-            print(f"WARN: layer2_classify_event calls 64-bit libgcc division: {detail}")
+            print(f"WARN: 64-bit libgcc division found: {detail}")
     else:
-        print("PASS: layer2_classify_event has 0 64-bit libgcc division calls.")
+        print("PASS: 0 64-bit libgcc division calls or symbols across entire core firmware ELF.")
 
     return 1 if failed else 0
 

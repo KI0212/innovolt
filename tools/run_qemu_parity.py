@@ -405,6 +405,80 @@ def run_qemu_elf(elf_path: str, timeout_s: int = 20, extra_args: list[str] | Non
             os.remove(uart_path)
 
 
+ASM_LINE_RE = re.compile(
+    r"^\s*(?:OBJD-T:\s*)?0x([0-9a-f]+):\s+[0-9a-f]{4}(?:\s?[0-9a-f]{4})?\s+",
+    re.IGNORECASE,
+)
+# Handles QEMU 8.x ([cs_base/pc/flags]), QEMU 9-11+ ([cflags/pc/flags/cs]), and optional 0x.
+TRACE_LINE_RE = re.compile(
+    r"^Trace\s+\d+:\s+(?:0x)?[0-9a-f]+\s+\[(?:0x)?[0-9a-f]+/(?:0x)?([0-9a-f]+)(?:/|\])",
+    re.IGNORECASE,
+)
+
+
+def parse_qemu_trace_lines(lines: list[str], ranges: dict[str, tuple[int, int]]) -> dict[str, int]:
+    """Parse QEMU -d in_asm,exec,nochain log lines across QEMU 8.2+ and 11.x formats."""
+    insns_by_fn = {fn: 0 for fn in ranges}
+    tb_counts: dict[int, dict[str, int]] = {}
+    in_asm_block = False
+    cur_tb_pc: int | None = None
+    cur_fn_hits: dict[str, int] = {}
+
+    for line in lines:
+        if line.startswith("IN:"):
+            if cur_tb_pc is not None and cur_fn_hits:
+                tb_counts[cur_tb_pc] = cur_fn_hits
+            in_asm_block = True
+            cur_tb_pc = None
+            cur_fn_hits = {}
+            continue
+        if in_asm_block:
+            am = ASM_LINE_RE.match(line)
+            if am:
+                addr = int(am.group(1), 16)
+                if cur_tb_pc is None:
+                    cur_tb_pc = addr
+                for fn, (s_addr, e_addr) in ranges.items():
+                    if s_addr <= addr < e_addr:
+                        cur_fn_hits[fn] = cur_fn_hits.get(fn, 0) + 1
+                continue
+            if cur_tb_pc is not None and cur_fn_hits:
+                tb_counts[cur_tb_pc] = cur_fn_hits
+            in_asm_block = False
+            cur_tb_pc = None
+            cur_fn_hits = {}
+        tm = TRACE_LINE_RE.match(line)
+        if tm:
+            pc = int(tm.group(1), 16)
+            hits = tb_counts.get(pc)
+            if hits:
+                for fn, cnt in hits.items():
+                    insns_by_fn[fn] += cnt
+    return insns_by_fn
+
+
+def self_test_trace_parser() -> bool:
+    """Verify trace parser against both QEMU 8.2.2 and QEMU 11.x log formats."""
+    ranges = {"layer2_classify_event": (0x1000, 0x1100)}
+    q82 = [
+        "IN: layer2_classify_event",
+        "0x00001000:  e92d4ff0  push.w {r4-fp, lr}",
+        "0x00001004:  b08b      sub    sp, #0x2c",
+        "",
+        "Trace 0: 0x7f1234 [00000000/00001000/00000110]",
+    ]
+    q11 = [
+        "IN: layer2_classify_event",
+        "0x00001000:  e92d 4ff0  push.w {r4-fp, lr}",
+        "0x00001004:  b08b       sub    sp, #0x2c",
+        "",
+        "Trace 0: 0x7ddeef1e9300 [00800408/0000000000001000/00000110/ff022200] layer2_classify_event",
+    ]
+    r8 = parse_qemu_trace_lines(q82, ranges)["layer2_classify_event"]
+    r11 = parse_qemu_trace_lines(q11, ranges)["layer2_classify_event"]
+    return r8 == 2 and r11 == 2
+
+
 def count_qemu_instructions(
     elf_path: str,
     total_events: int,
@@ -412,78 +486,59 @@ def count_qemu_instructions(
     label: str = "with_bist",
 ) -> tuple[dict[str, int], bool]:
     """Run QEMU with -d in_asm,exec,nochain and count executed Thumb-2 instructions
-    falling within layer2_classify_event and layer1_process_half address ranges."""
+    falling within layer2_classify_event and all Layer 1 capture functions."""
     nm_out = subprocess.run(
         ["arm-none-eabi-nm", "-S", elf_path], capture_output=True, text=True, check=True
     ).stdout
+    l1_prefixes = ("layer1_process_half", "process_half_", "consume_active_",
+                   "try_open_", "update_health_", "update_extrema", "emit_event")
     ranges: dict[str, tuple[int, int]] = {}
+    l1_keys: list[str] = []
     for line in nm_out.splitlines():
         parts = line.split()
-        if len(parts) == 4 and parts[3] in ("layer2_classify_event", "layer1_process_half"):
+        if len(parts) != 4:
+            continue
+        name = parts[3]
+        if name == "layer2_classify_event":
             start = int(parts[0], 16)
-            size = int(parts[1], 16)
-            ranges[parts[3]] = (start, start + size)
+            ranges[name] = (start, start + int(parts[1], 16))
+        elif name != "layer1_process_half_awd" and name.startswith(l1_prefixes):
+            start = int(parts[0], 16)
+            ranges[name] = (start, start + int(parts[1], 16))
+            l1_keys.append(name)
 
     fd, trace_path = tempfile.mkstemp(prefix=f"hp_qemu_trace_{label}_", suffix=".log")
     os.close(fd)
 
-    insns_by_fn = {fn: 0 for fn in ranges}
-    dfilter = ",".join(f"0x{s_addr:x}..0x{e_addr - 1:x}" for s_addr, e_addr in ranges.values())
+    lo_addr = min(s for s, _ in ranges.values())
+    hi_addr = max(e for _, e in ranges.values())
+    dfilter = f"0x{lo_addr:x}..0x{hi_addr - 1:x}"
     try:
         run_qemu_elf(
             elf_path,
             timeout_s=45,
             extra_args=["-d", "in_asm,exec,nochain", "-dfilter", dfilter, "-D", trace_path],
         )
-        tb_counts: dict[int, dict[str, int]] = {}
-        in_asm_block = False
-        cur_tb_pc: int | None = None
-        cur_fn_hits: dict[str, int] = {}
-
-        asm_re = re.compile(r"^0x([0-9a-f]+):\s+[0-9a-f]{4}(?:\s+[0-9a-f]{4})?\s+")
-        trace_re = re.compile(r"^Trace\s+\d+:\s+0x[0-9a-f]+\s+\[[0-9a-f]+/([0-9a-f]+)/")
-
         with open(trace_path, "r", encoding="utf-8", errors="replace") as f:
-            for line in f:
-                if line.startswith("IN:"):
-                    if cur_tb_pc is not None and cur_fn_hits:
-                        tb_counts[cur_tb_pc] = cur_fn_hits
-                    in_asm_block = True
-                    cur_tb_pc = None
-                    cur_fn_hits = {}
-                    continue
-                if in_asm_block:
-                    am = asm_re.match(line)
-                    if am:
-                        addr = int(am.group(1), 16)
-                        if cur_tb_pc is None:
-                            cur_tb_pc = addr
-                        for fn, (s_addr, e_addr) in ranges.items():
-                            if s_addr <= addr < e_addr:
-                                cur_fn_hits[fn] = cur_fn_hits.get(fn, 0) + 1
-                        continue
-                    if cur_tb_pc is not None and cur_fn_hits:
-                        tb_counts[cur_tb_pc] = cur_fn_hits
-                    in_asm_block = False
-                    cur_tb_pc = None
-                    cur_fn_hits = {}
-                tm = trace_re.match(line)
-                if tm:
-                    pc = int(tm.group(1), 16)
-                    hits = tb_counts.get(pc)
-                    if hits:
-                        for fn, cnt in hits.items():
-                            insns_by_fn[fn] += cnt
+            lines = f.read().splitlines()
+        raw_counts = parse_qemu_trace_lines(lines, ranges)
+        if sum(raw_counts.values()) == 0:
+            # Diagnostic preview so any future QEMU trace-format change is obvious immediately.
+            print(f"  WARN: 0 instructions matched in {label}; sample log lines:")
+            for s in lines[:12]:
+                print(f"    {s}")
     finally:
         if os.path.exists(trace_path):
             os.remove(trace_path)
+
+    l2_tot = raw_counts.get("layer2_classify_event", 0)
+    l1_tot = sum(raw_counts.get(k, 0) for k in l1_keys)
+    insns_by_fn = {"layer2_classify_event": l2_tot, "layer1_process_half": l1_tot}
 
     is_exact = label == "nobist"
     qual = "exact non-BIST" if is_exact else "upper bound incl. boot BIST"
     avg_lbl = "avg" if is_exact else "upper_bound_avg"
     print(f"\n=== QEMU Executed Instruction Count [{label}] (-d in_asm,exec,nochain -dfilter) ===")
-    l2_tot = insns_by_fn.get("layer2_classify_event", 0)
-    l1_tot = insns_by_fn.get("layer1_process_half", 0)
     if total_events > 0:
         print(
             f"  layer2_classify_event: total={l2_tot} insns, "
@@ -493,11 +548,11 @@ def count_qemu_instructions(
         print(f"  layer2_classify_event: total={l2_tot} insns ({qual})")
     if samples_processed > 0:
         print(
-            f"  layer1_process_half:   total={l1_tot} insns, "
+            f"  layer1_total_capture:  total={l1_tot} insns, "
             f"{avg_lbl}={l1_tot / samples_processed:.1f} insns/sample-pair ({samples_processed} parity pairs; {qual})"
         )
     else:
-        print(f"  layer1_process_half:   total={l1_tot} insns ({qual})")
+        print(f"  layer1_total_capture:  total={l1_tot} insns ({qual})")
     return insns_by_fn, (l2_tot > 0 and l1_tot > 0)
 
 
@@ -700,6 +755,9 @@ def main() -> int:
         ok = False
 
     # 11. Real QEMU instruction counting (with_bist upper bound vs exact non-BIST)
+    if not self_test_trace_parser():
+        print("  FAIL: QEMU trace parser self-test failed (8.2.2 / 11.x formats).")
+        ok = False
     insns_bist, ic_bist_ok = count_qemu_instructions(
         elf_parity, q.get("total_events", 0), q.get("samples", 0), label="with_bist"
     )

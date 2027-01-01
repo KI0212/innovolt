@@ -13,7 +13,7 @@
 #define DWT_CTRL    (*(volatile uint32_t *)0xE0001000u)
 #define DWT_CYCCNT  (*(volatile uint32_t *)0xE0001004u)
 
-/* Periodic telemetry summary interval in DMA half-buffers (~100 ms @ 5 MSPS, 512/half). */
+/* Periodic telemetry summary interval in DMA half-buffers (~102.4 ms @ 5 MSPS, 512/half). */
 #define HP_SUMMARY_PERIOD_HALVES  1000u
 
 /* Static-only FreeRTOS tasks & stacks (strictly enforcing PS 01 priority hierarchy). */
@@ -39,6 +39,7 @@ static FlaggedEventRing g_flagged_ring;
 static Layer1State      g_l1;
 static Layer2State      g_l2;
 static Layer3State      g_l3;
+static HpCmdDecoder     g_cmd_dec;
 
 /* Boot BIST state and latched health flags. */
 static volatile uint32_t g_bist_ok = 0u;
@@ -55,6 +56,18 @@ static volatile uint32_t g_awd_irq_cnt = 0u;
 static volatile uint32_t g_awd_skipped_halves = 0u;
 static volatile uint32_t g_summary_req = 0u;
 
+/* Host-command atomic flags (set in Telemetry_Task, consumed cleanly at boundaries). */
+static volatile uint32_t g_cmd_l1_reset_req = 0u;
+static volatile uint32_t g_cmd_l1_clear_fault_req = 0u;
+static volatile uint32_t g_cmd_l2_reset_req = 0u;
+static volatile uint32_t g_cmd_l2_clear_fault_req = 0u;
+static volatile uint32_t g_cmd_l3_reset_req = 0u;
+
+/* Live silicon DWT->CYCCNT profiling for Layer 1 (read via SWD/debugger or telemetry). */
+static volatile uint32_t g_l1_max_cycles = 0u;
+static volatile uint32_t g_l1_sum_cycles = 0u;
+static volatile uint32_t g_l1_half_calls = 0u;
+
 static void init_layer1_cfg(Layer1Config *cfg) {
     cfg->maf_taps = 4u;
     cfg->min_pulse_samples = 6u;
@@ -65,16 +78,25 @@ static void init_layer1_cfg(Layer1Config *cfg) {
 }
 
 /* External IRQ18 (vector slot 34): ADC1 Analog Watchdog 1 wakeup.
- * Zero DSP or classification logic — latches pulse presence for the current DMA half. */
+ * Disables AWD1IE immediately on first hit so a channel held outside the window
+ * fires at most ONCE per DMA half-buffer (zero task starvation). Re-enabled in
+ * DMA1_Channel1_IRQHandler when swapping half-buffers. */
 void ADC1_2_IRQHandler(void) {
     if ((ADC1_ISR & ADC_ISR_AWD1) != 0u) {
+        ADC1_IER &= ~ADC_IER_AWD1IE;
         ADC1_ISR = ADC_ISR_AWD1;
         g_awd_hit_half = 1u;
         g_awd_irq_cnt++;
     }
 }
 
-/* External IRQ11 (vector slot 27): DMA1_Channel1 half/full circular transfer ISR. */
+/* External IRQ38 (vector slot 54): USART2 TXE/RXNE interrupt ring handler. */
+void USART2_IRQHandler(void) {
+    stm32l4_usart2_irq_handler();
+}
+
+/* External IRQ11 (vector slot 27): DMA1_Channel1 half/full circular transfer ISR.
+ * Equal NVIC priority with ADC1_2 prevents races on g_awd_hit_half and AWD1IE. */
 void DMA1_Channel1_IRQHandler(void) {
     BaseType_t woken = pdFALSE;
     uint32_t isr = DMA1_ISR;
@@ -91,6 +113,8 @@ void DMA1_Channel1_IRQHandler(void) {
         DMA1_IFCR = DMA_IFCR_CHTIF1;
         g_half_awd_flag[0] = (uint8_t)g_awd_hit_half;
         g_awd_hit_half = 0u;
+        ADC1_ISR = ADC_ISR_AWD1;
+        ADC1_IER |= ADC_IER_AWD1IE;
         prev = __atomic_fetch_or(&g_half_pending_mask, (1u << 0), __ATOMIC_RELEASE);
         if ((prev & (1u << 0)) != 0u) {
             g_l1.l1_overrun_cnt++;
@@ -105,6 +129,8 @@ void DMA1_Channel1_IRQHandler(void) {
         DMA1_IFCR = DMA_IFCR_CTCIF1;
         g_half_awd_flag[1] = (uint8_t)g_awd_hit_half;
         g_awd_hit_half = 0u;
+        ADC1_ISR = ADC_ISR_AWD1;
+        ADC1_IER |= ADC_IER_AWD1IE;
         prev = __atomic_fetch_or(&g_half_pending_mask, (1u << 1), __ATOMIC_RELEASE);
         if ((prev & (1u << 1)) != 0u) {
             g_l1.l1_overrun_cnt++;
@@ -121,13 +147,12 @@ void DMA1_Channel1_IRQHandler(void) {
 }
 
 /* Layer 1 (Priority 4): woken strictly by DMA1_Channel1_IRQHandler.
- * Uses hardware ADC_AWD1 wakeup gating to bypass per-sample DSP on quiet halves. */
+ * Uses hardware ADC_AWD1 wakeup gating + fast blk4/blk8 threshold-crossing scan. */
 static void Pulse_ISR_Task(void *arg) {
     uint32_t next_half = 0u;
     uint32_t halves_seen = 0u;
     (void)arg;
 
-    /* Start TIM2 5.000 MSPS hardware trigger once scheduler and tasks are live. */
     stm32l4_capture_start();
 
     for (;;) {
@@ -141,7 +166,26 @@ static void Pulse_ISR_Task(void *arg) {
             uint32_t half_idx;
             uint8_t  awd_hit;
             int32_t  bl1;
-            int32_t  thr_hi;
+            int32_t  awd_hi_off;
+            uint32_t c0;
+            uint32_t dt;
+
+            if (__atomic_exchange_n(&g_cmd_l1_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+                PulseEventRing_init(&g_event_ring);
+                layer1_reset_run(&g_l1);
+                g_l1_max_cycles = 0u;
+                g_l1_sum_cycles = 0u;
+                g_l1_half_calls = 0u;
+                g_awd_skipped_halves = 0u;
+                halves_seen = 0u;
+                __atomic_store_n(&g_cmd_l2_reset_req, 1u, __ATOMIC_RELEASE);
+                xTaskNotifyGive(g_h_l2);
+            }
+            if (__atomic_exchange_n(&g_cmd_l1_clear_fault_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+                layer1_clear_faults(&g_l1);
+                __atomic_store_n(&g_cmd_l2_clear_fault_req, 1u, __ATOMIC_RELEASE);
+                xTaskNotifyGive(g_h_l2);
+            }
 
             if ((pending & (1u << next_half)) != 0u) {
                 half_idx = next_half;
@@ -153,17 +197,30 @@ static void Pulse_ISR_Task(void *arg) {
             awd_hit = g_half_awd_flag[half_idx];
             (void)__atomic_fetch_and(&g_half_pending_mask, ~(1u << half_idx), __ATOMIC_ACQ_REL);
 
-            /* Run shared AWD1-assisted capture (O(1) health/BL/MAF-prime on quiet halves). */
-            if (awd_hit == 0u && g_l1.state == 0u && g_l1.idle_samples >= 128u) {
+            if (awd_hit == 0u && g_l1.state == 0u && g_l1.rearm_active == 0u && g_l1.idle_samples >= 128u) {
                 g_awd_skipped_halves++;
             }
+
+            c0 = DWT_CYCCNT;
             layer1_process_half_awd(&g_l1, g_dma_buf[half_idx], HP_DMA_HALF_SAMPLES,
                                     awd_hit, &g_event_ring);
+            dt = DWT_CYCCNT - c0;
+            g_l1_half_calls++;
+            g_l1_sum_cycles += dt;
+            if (dt > g_l1_max_cycles) {
+                g_l1_max_cycles = dt;
+            }
 
-            /* Re-center raw-sample ADC_AWD1 window at bl1 +- 2*thr_hi (4.3 sigma raw @ sigma=5.5). */
+            /* Tight raw-sample AWD1 window: [1, min(sat_level - 1, bl1 + clamp(thr_hi, 12, 16))]
+             * catches rail-low (0), rail-high (4095), and 2.0 fL platelets (+20 counts). */
             bl1 = g_l1.bl1_q16 >> 16;
-            thr_hi = (int32_t)g_l1.thr_hi_cur * 2;
-            stm32l4_awd1_set_window(bl1 - thr_hi, bl1 + thr_hi);
+            awd_hi_off = (int32_t)g_l1.thr_hi_cur;
+            if (awd_hi_off < 12) awd_hi_off = 12;
+            if (awd_hi_off > 16) awd_hi_off = 16;
+            if (bl1 + awd_hi_off >= (int32_t)g_l1.cfg.sat_level) {
+                awd_hi_off = (int32_t)g_l1.cfg.sat_level - 1 - bl1;
+            }
+            stm32l4_awd1_set_window(1, bl1 + awd_hi_off);
 
             halves_seen++;
             if (PulseEventRing_count(&g_event_ring) > 0u) {
@@ -187,6 +244,16 @@ static void Classify_Task(void *arg) {
 
     for (;;) {
         (void)ulTaskNotifyTake(pdTRUE, 20u);
+
+        if (__atomic_exchange_n(&g_cmd_l2_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+            FlaggedEventRing_init(&g_flagged_ring);
+            layer2_reset_run(&g_l2);
+            __atomic_store_n(&g_cmd_l3_reset_req, 1u, __ATOMIC_RELEASE);
+            xTaskNotifyGive(g_h_l3);
+        }
+        if (__atomic_exchange_n(&g_cmd_l2_clear_fault_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+            layer2_clear_faults(&g_l2);
+        }
 
         while (PulseEventRing_pop(&g_event_ring, &ev)) {
             uint32_t hflags = __atomic_load_n(&g_l1.sticky_health_flags, __ATOMIC_ACQUIRE)
@@ -214,14 +281,34 @@ static void Classify_Task(void *arg) {
     }
 }
 
-/* Layer 3 (Priority 1): non-blocking CRC-16/CCITT binary telemetry over USART2. */
+/* Layer 3 (Priority 1): interrupt-driven CRC-16/CCITT binary telemetry + RX command parser. */
 static void Telemetry_Task(void *arg) {
     uint8_t pub_stage = 0u; /* 0=idle/histograms, 1=summary, 2=log_digest */
+    uint8_t rx_byte = 0u;
     (void)arg;
 
     for (;;) {
+        while (stm32l4_usart2_read_byte(&rx_byte) != 0) {
+            uint8_t cmd = hp_cmd_decoder_feed(&g_cmd_dec, rx_byte);
+            if (cmd == HP_CMD_START_RESET) {
+                __atomic_store_n(&g_cmd_l1_reset_req, 1u, __ATOMIC_RELEASE);
+                __atomic_store_n(&g_summary_req, 0u, __ATOMIC_RELEASE);
+                pub_stage = 0u;
+            } else if (cmd == HP_CMD_CLEAR_FAULTS) {
+                __atomic_store_n(&g_cmd_l1_clear_fault_req, 1u, __ATOMIC_RELEASE);
+            } else if (cmd == HP_CMD_REQUEST_SUMMARY) {
+                __atomic_store_n(&g_summary_req, 1u, __ATOMIC_RELEASE);
+                xTaskNotifyGive(g_h_l2);
+            }
+        }
+
+        if (__atomic_exchange_n(&g_cmd_l3_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+            layer3_reset_run(&g_l3);
+            pub_stage = 0u;
+        }
+
         if (pub_stage == 0u) {
-            (void)layer3_drain_flagged(&g_l3, &g_flagged_ring, 8u,
+            (void)layer3_drain_flagged(&g_l3, &g_flagged_ring, 16u,
                                        stm32l4_usart2_write_nonblock, (void *)0);
             (void)layer3_flush_pending(&g_l3, stm32l4_usart2_write_nonblock, (void *)0);
         }
@@ -250,7 +337,7 @@ static void Telemetry_Task(void *arg) {
             }
         }
 
-        (void)ulTaskNotifyTake(pdTRUE, 10u);
+        (void)ulTaskNotifyTake(pdTRUE, 5u);
     }
 }
 
@@ -259,11 +346,11 @@ int main(void) {
     uint32_t bist_mask = 0u;
     int bist_ret;
 
-    /* 1. Bring STM32L476RG up to 80 MHz HCLK (Flash ART + 4 WS) and init USART2 VCP. */
+    /* 1. Bring STM32L476RG up to 80 MHz HCLK (Flash ART + 4 WS) and init USART2 @ 2 Mbaud. */
     stm32l4_clock_80mhz_init();
     stm32l4_usart2_init();
 
-    /* 2. Enable ARMv7-M DWT->CYCCNT for real hardware per-pulse cycle profiling. */
+    /* 2. Enable ARMv7-M DWT->CYCCNT for real hardware per-half L1 and per-pulse L2 profiling. */
     DEMCR |= (1u << 24);
     DWT_CYCCNT = 0u;
     DWT_CTRL |= 1u;
@@ -278,17 +365,18 @@ int main(void) {
         g_boot_health_flags |= HP_FLG_BIST_FAIL;
     }
 
-    /* 4. Re-initialize pipeline state cleanly after BIST. */
+    /* 4. Re-initialize pipeline and command decoder cleanly after BIST. */
     PulseEventRing_init(&g_event_ring);
     FlaggedEventRing_init(&g_flagged_ring);
     init_layer1_cfg(&cfg);
     layer1_init(&g_l1, &cfg);
     layer2_init(&g_l2, 0u);
     layer3_init(&g_l3);
+    hp_cmd_decoder_init(&g_cmd_dec);
 
     /* 5. Configure dual simultaneous ADC1+ADC2 (5 MSPS TIM2_TRGO, AWD1 Ch5) + circular DMA1_Ch1. */
     stm32l4_adc_dma_init(&g_dma_buf[0][0], 2u * HP_DMA_HALF_SAMPLES);
-    stm32l4_awd1_set_window(256 - 24, 256 + 24);
+    stm32l4_awd1_set_window(1, 256 + 16);
 
     /* 6. Create static-only FreeRTOS tasks matching PS 01 priority hierarchy. */
     g_h_l1 = xTaskCreateStatic(Pulse_ISR_Task, "PulseISR", STACK_L1_WORDS,
@@ -298,10 +386,12 @@ int main(void) {
     g_h_l3 = xTaskCreateStatic(Telemetry_Task, "Telemetry", STACK_L3_WORDS,
                                (void *)0, 1u, g_stk_l3, &g_tcb_l3);
 
-    /* 7. Enable DMA1_Channel1 and ADC1_2 NVIC interrupts at equal FreeRTOS-safe
-     *    preemption priority (5) so they never preempt each other on g_awd_hit_half. */
+    /* 7. Enable DMA1_Channel1, ADC1_2 (equal priority 5 so no race on g_awd_hit_half / AWD1IE),
+     *    and USART2 IRQ (lower priority 6 for TX/RX rings). */
     stm32l4_nvic_enable_irq(STM32L4_IRQN_DMA1_CH1, (uint8_t)configMAX_SYSCALL_INTERRUPT_PRIORITY);
     stm32l4_nvic_enable_irq(STM32L4_IRQN_ADC1_2, (uint8_t)configMAX_SYSCALL_INTERRUPT_PRIORITY);
+    stm32l4_nvic_enable_irq(STM32L4_IRQN_USART2,
+                            (uint8_t)((configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY + 1u) << (8u - configPRIO_BITS)));
 
     vTaskStartScheduler();
     for (;;) {

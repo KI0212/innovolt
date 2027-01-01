@@ -49,6 +49,8 @@ class PulseTruth:
     k_ri: float
     fwhm_us: float
     n_cells: int
+    rbc_cells: int = 0
+    plt_cells: int = 0
 
 
 @dataclass
@@ -190,6 +192,10 @@ def make_condition_spec(
         s.rate_hz_override = 2000.0
         s.expected_flags = []
     elif condition == "high_count":
+        s.rate_hz_override = 10000.0
+        s.expected_flags = []
+    elif condition == "sustained_10k":
+        s.duration_s = 0.10
         s.rate_hz_override = 10000.0
         s.expected_flags = []
     elif condition == "microcytic":
@@ -360,6 +366,7 @@ ALL_CONDITIONS = [
     "normal",
     "low_count",
     "high_count",
+    "sustained_10k",
     "microcytic",
     "macrocytic",
     "high_anisocytosis",
@@ -457,12 +464,14 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             w_mult = spec.clog_width_mult
             cur_rate = eff_rate
 
-        # Exponential inter-arrival (Poisson process).
-        if spec.condition == "burst_20k":
-            gap_samples = max(int(rng.expovariate(31250.0) * SAMPLE_RATE_HZ), 160)
+        # True exponential inter-arrival (Poisson process — natural coincidences occur).
+        # Only monodisperse dilute calibration beads keep an isolation gap.
+        if spec.condition == "bead_cal":
+            gap_samples = max(int(rng.expovariate(max(1.0, cur_rate)) * SAMPLE_RATE_HZ), 320)
+        elif spec.condition == "burst_20k":
+            gap_samples = max(1, int(rng.expovariate(20000.0) * SAMPLE_RATE_HZ))
         else:
-            gap_s = rng.expovariate(max(1.0, cur_rate))
-            gap_samples = max(int(gap_s * SAMPLE_RATE_HZ), int((15.0 * w_mult) / DT_US) + 80)
+            gap_samples = max(1, int(rng.expovariate(max(1.0, cur_rate)) * SAMPLE_RATE_HZ))
         t_s += gap_samples
         if t_s >= end_sample - 350:
             break
@@ -500,6 +509,8 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
                 k_ri=round(0.5 * (k1 + k2), 3),
                 fwhm_us=round(w1 + 0.55 * w1, 3),
                 n_cells=2,
+                rbc_cells=0,
+                plt_cells=2,
             ))
             t_s += int(sep_samples + (w2 * 2.2) / DT_US)
             continue
@@ -529,6 +540,8 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
                 k_ri=round(0.5 * (k1 + k2), 3),
                 fwhm_us=round(w1 + w2 * 0.5, 3),
                 n_cells=2,
+                rbc_cells=int(c1_cls == "RBC") + int(c2_cls == "RBC"),
+                plt_cells=int(c1_cls == "PLT") + int(c2_cls == "PLT"),
             ))
             t_s += int(sep_samples + (w2 * 2.5) / DT_US)
             continue
@@ -541,15 +554,31 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
         if cls == "OFF_AXIS":
             dip = rng.uniform(0.28, 0.52)
             left, _ = _stamp_m_shape(ch1, ch2, float(t_s), amp1, amp2, fwhm, dip)
-            t_advance = int((fwhm * 2.2) / DT_US)
         else:
             left, _ = _stamp_skew_gauss(ch1, ch2, float(t_s), amp1, amp2, fwhm)
-            t_advance = int((fwhm * 2.0) / DT_US)
 
         if cls == "BUBBLE" or (amp1 + NOMINAL_BASELINE + spec.baseline_offset >= ADC_SAT_LEVEL):
             truth_cls = "BUBBLE" if cls == "BUBBLE" else "SAT"
         else:
             truth_cls = cls
+
+        rbc_c = 1 if cls in ("RBC", "OFF_AXIS") else 0
+        plt_c = 1 if cls == "PLT" else 0
+
+        # Merge true Poisson overlapping arrivals into COINCIDENT ground truth.
+        if spec.condition != "bead_cal" and truths:
+            prev = truths[-1]
+            merge_samp = max(COINC_TAU_US / DT_US, 0.75 * (prev.fwhm_us / DT_US))
+            if (t_s - prev.ts_peak_sample) <= merge_samp:
+                prev.true_class = "COINCIDENT"
+                prev.subtype = f"{prev.subtype}+{sub}"
+                prev.volume_fl = round(prev.volume_fl + vol, 3)
+                prev.k_ri = round(0.5 * (prev.k_ri + k_ri), 3)
+                prev.fwhm_us = round(prev.fwhm_us + fwhm * 0.5, 3)
+                prev.n_cells += 1
+                prev.rbc_cells += rbc_c
+                prev.plt_cells += plt_c
+                continue
 
         truths.append(PulseTruth(
             ts_start_sample=left,
@@ -560,10 +589,11 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
             k_ri=round(k_ri, 3),
             fwhm_us=round(fwhm, 3),
             n_cells=1,
+            rbc_cells=rbc_c,
+            plt_cells=plt_c,
         ))
-        # Ensure we don't accidentally overwrite previous event unless burst/coinc
-        if spec.condition != "burst_20k":
-            t_s += max(0, t_advance // 2)
+        if spec.condition == "bead_cal":
+            t_s += int((fwhm * 1.2) / DT_US)
 
     # Quantize interleaved uint16 [ch1, ch2] with baseline, drift, noise, faults.
     out = array.array("H", [0]) * (2 * n_samples)
@@ -643,6 +673,8 @@ def generate_stream(spec: StreamSpec) -> Tuple[array.array, Dict]:
         "true_counts": counts,
         "true_total_events": len(truths),
         "true_total_cells": sum(t.n_cells for t in truths),
+        "true_rbc_cells": sum(t.rbc_cells for t in truths),
+        "true_plt_cells": sum(t.plt_cells for t in truths),
         "true_mcv_fl": round(rbc_mcv, 3),
         "true_rdw_pct": round(rbc_rdw, 3),
         "true_mpv_fl": round(plt_mpv, 3),

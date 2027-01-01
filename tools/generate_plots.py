@@ -81,6 +81,7 @@ def _short_tag(tag: str) -> str:
         "high_count": "High Count",
         "very_high_conc": "Very High Conc",
         "compound_high_conc_clog_macro": "Compound",
+        "sustained_10k": "Sustained 10k",
         "burst_20k": "Burst 20k/s",
         "microcytic": "Microcytic",
         "macrocytic": "Macrocytic",
@@ -158,12 +159,12 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
     )
 
     w, h = 760, 336
-    lines = _svg_open(w, h, "STM32L476RG 80 MHz CPU Load: SW Polling vs ADC_AWD1 Gated")
-    lines.append(_svg_text(24, 28, "STM32L476RG @ 80 MHz: SW Polling vs. ADC_AWD1", 15, TEXT, "bold"))
+    lines = _svg_open(w, h, "STM32L476RG 80 MHz CPU Load: Fast Scan vs ADC_AWD1 Gated")
+    lines.append(_svg_text(24, 28, "STM32L476RG @ 80 MHz: Fast Scan vs. ADC_AWD1", 15, TEXT, "bold"))
     sub = (
-        "Stacked Layer 1 (5 MSPS capture) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
+        "Stacked Layer 1 (stride-4/blk8 @ 5 MSPS) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
         if has_awd1
-        else "Stacked Layer 1 (SW polling @ 5 MSPS) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
+        else "Stacked Layer 1 (stride-4/blk8 @ 5 MSPS) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
     )
     lines.append(_svg_text(24, 46, sub, 10.2, MUTED))
 
@@ -181,7 +182,7 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
     for r in rows:
         l2_80 = float(r.get("l2_pct_80mhz", 0.0))
         poll_l1 = float(r.get("poll_l1_pct_80mhz", r.get("l1_pct_80mhz", 0.0)))
-        poll_tot = float(r.get("poll_pct_80mhz", r.get("total_pct_80mhz", poll_l1 + l2_80)))
+        poll_tot = float(r.get("poll_total_pct_80mhz", poll_l1 + l2_80))
         all_totals.append(poll_tot)
 
         awd_l1_raw = r.get("awd1_l1_pct_80mhz")
@@ -224,7 +225,7 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
             y_poll = gy_top + group_h * 0.5 - bar_h - 3
             y_awd = gy_top + group_h * 0.5 + 3
 
-            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "SW Polling", 9, AXIS, "bold", "end"))
+            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "Fast Scan", 9, AXIS, "bold", "end"))
             lines.append(_svg_text(px - 8, y_awd + bar_h * 0.68, "AWD1 Gated", 9, TEAL, "bold", "end"))
 
             w1_p = (poll_l1 / max_x) * pw
@@ -242,7 +243,7 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
             lines.append(_svg_text(px + w1_a + w2_a + 6, y_awd + bar_h * 0.68, f"{awd_tot:.1f}%", 9.5, tcol_a, "bold"))
         else:
             y_poll = gy_top + (group_h - bar_h) * 0.5
-            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "SW Polling", 9, AXIS, "bold", "end"))
+            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "Fast Scan", 9, AXIS, "bold", "end"))
             w1_p = (poll_l1 / max_x) * pw
             w2_p = (l2_80 / max_x) * pw
             lines.append(_svg_rect(px, y_poll, w1_p, bar_h, NAVY))
@@ -257,9 +258,9 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
 
     lines.append(_svg_text(px + pw / 2, py + ph + 33, "STM32L476RG CPU Utilization (% of 80 MHz cycles)", 10, AXIS, "bold", "middle"))
     foot = (
-        "STM32L476RG @ 80 MHz: ADC_AWD1 monitors Ch1 at 0 CPU cycles while idle; DMA1_Channel1 ping-pong feeds L1/L2 on trigger."
+        "Calibrated CycleModel @ 80 MHz (see bench-load for QEMU Thumb-2 insns: 14.1% quiet, 34.7% normal, 38.9% high, 48.8% burst_20k)."
         if has_awd1
-        else "STM32L476RG @ 80 MHz: Legacy report lacks awd1_* keys — showing SW polling only (ADC_AWD1 adds 0-cycle idle gating)."
+        else "STM32L476RG @ 80 MHz: Legacy report lacks awd1_* keys — showing fast scan only (ADC_AWD1 adds 0-cycle idle gating)."
     )
     lines.append(_svg_text(24, 322, foot, 9, MUTED))
     _write_svg(out_path, lines)
@@ -408,7 +409,7 @@ def plot_fp32_error_budget(report: Dict, out_path: str) -> bool:
                 lines.append(_svg_text(bx + bw / 2, py + ph - bh - 4, lbl, 7.6, col, "bold", "middle"))
         lines.append(_svg_text(cx, py + ph + 17, _short_tag(r["tag"]), 9.5, TEXT, anchor="middle"))
 
-    lines.append(_svg_text(24, 314, "Max observed across 5 conditions: dMCV <= 0.00002 fL, dRDW <= 0.058%, dMPV <= 0.00001 fL (zero float in firmware).", 9, MUTED))
+    lines.append(_svg_text(24, 314, "Max observed across 5 conditions: dMCV <= 0.000015 fL, dRDW <= 0.073%, dMPV <= 0.000012 fL (zero float in firmware).", 9, MUTED))
     _write_svg(out_path, lines)
     return True
 
@@ -571,9 +572,9 @@ def plot_coinc_correction(report: Dict, results_dir: str, datasets_dir: str, out
 
     vals = [
         (
-            _get(r, ("raw_count", "raw", "obs_count")),
-            _get(r, ("corrected_count", "corrected", "corr_count")),
-            _get(r, ("true_count", "true", "true_cells")),
+            float(r["rbc_raw"]) + float(r.get("plt_raw", 0.0)) if "rbc_raw" in r else _get(r, ("raw_count", "raw", "obs_count")),
+            float(r["rbc_corrected"]) + float(r.get("plt_corrected", 0.0)) if "rbc_corrected" in r else _get(r, ("corrected_count", "corrected", "corr_count")),
+            _get(r, ("true_total_cells", "true_count", "true", "true_cells")),
             _get(r, ("loss_pct", "coinc_loss_pct")),
         )
         for r in rows
@@ -612,7 +613,7 @@ def plot_coinc_correction(report: Dict, results_dir: str, datasets_dir: str, out
         if loss > 0:
             lines.append(_svg_text(cx, py + ph + 27, f"loss {loss:.1f}%", 8.5, MUTED, anchor="middle"))
 
-    lines.append(_svg_text(24, 314, "Note: True Cells counts RBC + PLT + 2x COINCIDENT pairs. 128-entry Q16.16 Flash LUT max abs error = 0.000265.", 9, MUTED))
+    lines.append(_svg_text(24, 314, "Note: Raw/Corrected = RBC+PLT (OFF_AXIS in RBC count, excluded from hist). 128-entry Flash LUT max abs err = 0.000250.", 9, MUTED))
     _write_svg(out_path, lines)
     return True
 

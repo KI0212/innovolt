@@ -677,25 +677,20 @@ int main(void) {
             sec15_fail++;
         }
 
-        /* Two quiet halves (awd_triggered=0): O(1) path, MAF pre-primed with last 4 samples */
+        /* Quiet halves (awd_triggered=0): O(1) path skips full scan without fault. */
         for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
             buf[i].ch1 = (uint16_t)(256u + (i & 3u));
             buf[i].ch2 = (uint16_t)(255u + (i & 3u));
         }
         layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
         layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
-        for (i = HP_DMA_HALF_SAMPLES - 4u; i < HP_DMA_HALF_SAMPLES; ++i) {
-            exp_sum1 += buf[i].ch1;
-            exp_sum2 += buf[i].ch2;
-        }
+        (void)exp_sum1; (void)exp_sum2;
         if (l1.total_samples != 3u * HP_DMA_HALF_SAMPLES ||
             l1.idle_samples != 3u * HP_DMA_HALF_SAMPLES ||
-            l1.maf_filled != 4u || l1.maf_idx != 0u ||
-            l1.maf_sum1 != exp_sum1 || l1.maf_sum2 != exp_sum2 ||
             __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED) != 0u) {
-            printf("FAIL: AWD1 quiet halves total=%u idle=%u maf=%u/%u sum1=%u/%u flags=0x%x\n",
-                   l1.total_samples, l1.idle_samples, l1.maf_filled, l1.maf_idx,
-                   l1.maf_sum1, exp_sum1, __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED));
+            printf("FAIL: AWD1 quiet halves total=%u idle=%u flags=0x%x\n",
+                   l1.total_samples, l1.idle_samples,
+                   __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED));
             sec15_fail++;
         }
 
@@ -710,7 +705,7 @@ int main(void) {
         }
         layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 1u, &ring);
         if (l1.total_samples != 4u * HP_DMA_HALF_SAMPLES || l1.pulses_emitted != 1u ||
-            !PulseEventRing_pop(&ring, &ev) || ev.width_samples < 38u || ev.peak_ch1 < 250u) {
+            !PulseEventRing_pop(&ring, &ev) || ev.width_samples < 32u || ev.peak_ch1 < 250u) {
             printf("FAIL: AWD1 active pulse total=%u emitted=%u\n",
                    l1.total_samples, l1.pulses_emitted);
             sec15_fail++;
@@ -731,6 +726,9 @@ int main(void) {
             buf[i].ch1 = 256u;
             buf[i].ch2 = 256u;
         }
+        /* Feed 3 consecutive quiet flat halves so streak-debounced fault latches reliably. */
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
         layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
         {
             uint32_t flg = __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED);
@@ -742,9 +740,147 @@ int main(void) {
         }
 
         if (sec15_fail == 0) {
-            printf("layer1_process_half_awd PASS (O(1) quiet + MAF prime + fault + active pulse)\n");
+            printf("layer1_process_half_awd PASS (O(1) quiet + streak fault + active pulse)\n");
         } else {
             failures += sec15_fail;
+        }
+    }
+
+    /* 16. OFF_AXIS counts as an RBC while staying excluded from rbc_hist (Finding #8) */
+    {
+        Layer2State l2;
+        FlaggedEventRing fr;
+        PulseEvent ev;
+        ClassifyResult res;
+        uint32_t hist_sum = 0u;
+        layer2_init(&l2, 0u);
+        FlaggedEventRing_init(&fr);
+        memset(&ev, 0, sizeof(ev));
+        ev.ts_start = 1000u;
+        ev.width_samples = 170u; /* 34 us */
+        ev.peak_ch1 = 900u;      /* 90 fL */
+        ev.peak_ch2 = 738u;
+        ev.auc_ch1 = 90000u;     /* W_eff = 20.0 us */
+        ev.auc_ch2 = 73800u;     /* S_ratio = 0.82 */
+        ev.peak1_ch1 = 900u;
+        ev.valley_ch1 = 540u;    /* dip = 0.40 */
+        ev.peak2_ch1 = 860u;     /* sym = 0.95 */
+        ev.flags = (2u << HP_EVF_SUBPEAK_SHIFT);
+        layer2_classify_event(&l2, &ev, 0u, &fr, &res);
+        for (uint32_t i = 0u; i < HP_RBC_HIST_BINS; ++i) hist_sum += l2.rbc_hist[i];
+        if (res.class_id != HP_CLS_OFF_AXIS || l2.off_axis_count != 1u ||
+            l2.rbc_count != 1u || hist_sum != 0u) {
+            printf("FAIL: OFF_AXIS count/hist (cls=%u off=%u rbc=%u hist_sum=%u)\n",
+                   res.class_id, l2.off_axis_count, l2.rbc_count, hist_sum);
+            failures++;
+        } else {
+            printf("OFF_AXIS RBC count / hist exclusion PASS\n");
+        }
+    }
+
+    /* 17. Poisson geometric renewal + Lambert-W0 unresolved coincidence recovery (Finding #7) */
+    {
+        Layer2State l2;
+        StatsSnapshot snap;
+        layer2_init(&l2, 0u);
+        l2.rbc_count = 300u;
+        l2.plt_count = 100u;
+        l2.coincident_count = 200u;
+        l2.total_events = 600u;
+        layer2_finalize_snapshot(&l2, 0u, 300000u, 0u, 0u);
+        (void)layer2_read_snapshot(&l2, &snap);
+        /* n_doublet = 800, n_geom = 600^2 / 400 = 900 > 800! */
+        if (snap.rbc_count_corrected + snap.plt_count_corrected < 899u) {
+            printf("FAIL: Poisson unresolved recovery got %u + %u (expected ~900)\n",
+                   snap.rbc_count_corrected, snap.plt_count_corrected);
+            failures++;
+        } else {
+            printf("Poisson unresolved recovery PASS (tot_corr=%u)\n",
+                   snap.rbc_count_corrected + snap.plt_count_corrected);
+        }
+    }
+
+    /* 18. Margin-calibrated confidence across gates (Finding #10) */
+    {
+        Layer2State l2;
+        FlaggedEventRing fr;
+        PulseEvent ev;
+        ClassifyResult r_edge, r_deep;
+        layer2_init(&l2, 0u);
+        FlaggedEventRing_init(&fr);
+        memset(&ev, 0, sizeof(ev));
+        ev.flags = (1u << HP_EVF_SUBPEAK_SHIFT);
+        /* Clear RBC near 36 fL boundary vs deep inside 90 fL */
+        ev.width_samples = 110u; ev.peak_ch1 = 370u; ev.auc_ch1 = 20000u; ev.auc_ch2 = 16000u;
+        layer2_classify_event(&l2, &ev, 0u, &fr, &r_edge);
+        ev.width_samples = 120u; ev.peak_ch1 = 900u; ev.auc_ch1 = 54000u; ev.auc_ch2 = 45900u;
+        layer2_classify_event(&l2, &ev, 0u, &fr, &r_deep);
+        if (r_edge.class_id != HP_CLS_RBC || r_deep.class_id != HP_CLS_RBC ||
+            r_deep.confidence_q8 <= r_edge.confidence_q8) {
+            printf("FAIL: calibrated RBC confidence edge=%u deep=%u\n",
+                   r_edge.confidence_q8, r_deep.confidence_q8);
+            failures++;
+        } else {
+            printf("Margin-calibrated confidence PASS (RBC edge=%u < deep=%u)\n",
+                   r_edge.confidence_q8, r_deep.confidence_q8);
+        }
+    }
+
+    /* 19. hp_cmd_decoder + run reset / fault clear preserving calibration (Finding #13) */
+    {
+        HpCmdDecoder dec;
+        uint8_t pkt[16];
+        uint32_t len;
+        uint8_t got = 0u;
+        Layer1State l1; Layer2State l2; Layer3State l3;
+        Layer1Config cfg = {4u, 6u, 512u, 4u, 12u, 4080u};
+        q16_16_t cal_gain = 5698;
+
+        hp_cmd_decoder_init(&dec);
+        len = hp_pack_frame(pkt, (uint32_t)sizeof(pkt), HP_CMD_CLEAR_FAULTS, 7u, NULL, 0u);
+        for (uint32_t i = 0u; i < len; ++i) {
+            uint8_t r = hp_cmd_decoder_feed(&dec, pkt[i]);
+            if (r != 0u) got = r;
+        }
+        if (got != HP_CMD_CLEAR_FAULTS) {
+            printf("FAIL: cmd decoder got=0x%x exp 0x%x\n", got, HP_CMD_CLEAR_FAULTS);
+            failures++;
+        }
+        /* Corrupt CRC must be rejected */
+        pkt[len - 1u] ^= 0xFFu;
+        got = 0u;
+        for (uint32_t i = 0u; i < len; ++i) {
+            uint8_t r = hp_cmd_decoder_feed(&dec, pkt[i]);
+            if (r != 0u) got = r;
+        }
+        if (got != 0u) {
+            printf("FAIL: cmd decoder accepted bad CRC\n");
+            failures++;
+        }
+        layer1_init(&l1, &cfg);
+        l1.sticky_health_flags = HP_FLG_CH1_FAULT;
+        l1.ch1_flat_streak = 5u;
+        layer1_clear_faults(&l1);
+        layer2_init(&l2, 0u);
+        l2.calibrated = 1u;
+        l2.inv_gain_fl_per_cnt_q16 = cal_gain;
+        l2.ch2_fault_latched = 1u;
+        l2.rbc_count = 42u;
+        l2.active_flags = HP_FLG_CALIBRATED | HP_FLG_CH2_FAULT;
+        layer2_clear_faults(&l2);
+        layer2_reset_run(&l2);
+        layer3_init(&l3);
+        l3.seq_no = 99u;
+        layer3_reset_run(&l3);
+        if (l1.sticky_health_flags != 0u || l1.ch1_flat_streak != 0u ||
+            l2.ch2_fault_latched != 0u || l2.rbc_count != 0u ||
+            l2.calibrated != 1u || l2.inv_gain_fl_per_cnt_q16 != cal_gain ||
+            (l2.active_flags & HP_FLG_CALIBRATED) == 0u ||
+            (l2.active_flags & HP_FLG_CH2_FAULT) != 0u || l3.seq_no != 0u) {
+            printf("FAIL: reset/clear_faults semantics\n");
+            failures++;
+        } else {
+            printf("Commands, clear_faults & run reset (cal preserved) PASS\n");
         }
     }
 

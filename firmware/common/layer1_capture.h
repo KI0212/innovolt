@@ -46,6 +46,8 @@ typedef struct {
 
     /* Hysteresis pulse isolator state (0=IDLE, 1=IN_PULSE, 2=END_HOLD). */
     uint8_t  state;
+    uint8_t  rearm_active;   /* 1 after peak-relative tail cutoff until falling tail clears or rises */
+    uint16_t rearm_min;      /* local tail minimum tracked while rearm_active != 0 */
     uint16_t end_hold_cnt;
     uint16_t thr_hi_cur;
     uint16_t thr_lo_cur;
@@ -79,23 +81,34 @@ typedef struct {
     uint32_t l1_overrun_cnt;
     uint32_t pulses_emitted;
     uint16_t max_ring_depth;
+    uint8_t  ch1_flat_streak;
+    uint8_t  ch2_flat_streak;
 } Layer1State;
 
 void layer1_init(Layer1State *st, const Layer1Config *cfg);
 
-/* Process one DMA half-buffer (n pairs). Never calls Layer 2 or Layer 3. */
+/* Process one DMA half-buffer (n pairs). Never calls Layer 2 or Layer 3.
+ * Uses a fast stride-2 idle threshold-crossing scan and runs full MAF +
+ * hysteresis + envelope capture only across active pulse windows. */
 void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
                          uint32_t n, PulseEventRing *out_ring);
 
 /* STM32L4 ADC_AWD1-assisted half-buffer capture:
  * When awd_triggered == 0 (no sample crossed hardware AWD1 window at 5 MSPS,
  * 0 CPU cycles) and Layer 1 is IDLE, performs O(1) decimated health/baseline
- * upkeep instead of running the per-sample MAF/hysteresis loop across all n pairs.
+ * upkeep instead of scanning all n pairs.
  * When awd_triggered != 0 or a pulse is in progress, delegates to layer1_process_half().
  */
 void layer1_process_half_awd(Layer1State *st, const AdcSamplePair *samples,
                              uint32_t n, uint8_t awd_triggered,
                              PulseEventRing *out_ring);
+
+/* Clear latched Layer 1 channel health and saturation fault flags without
+ * discarding in-progress baseline calibration. */
+void layer1_clear_faults(Layer1State *st);
+
+/* Reset Layer 1 counters, health flags, and baseline state for a fresh run. */
+void layer1_reset_run(Layer1State *st);
 
 /* Flush an in-progress pulse at end of finite stream. */
 void layer1_flush(Layer1State *st, PulseEventRing *out_ring);

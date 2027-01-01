@@ -23,6 +23,9 @@ typedef struct {
 
 void layer3_init(Layer3State *st);
 
+/* Reset Layer 3 sequence counter, pending TX buffer, and FNV-1a digest for a new run. */
+void layer3_reset_run(Layer3State *st);
+
 /* Resume flushing any partially transmitted frame in tx_buf.
  * Returns 1 when tx_buf is fully flushed (or empty), 0 if UART accepted 0 bytes (retry later). */
 int layer3_flush_pending(Layer3State *st, hp_uart_write_fn write_fn, void *ctx);

@@ -1,0 +1,45 @@
+name: HemoPulse CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ARM toolchain and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential python3 \
+            gcc-arm-none-eabi binutils-arm-none-eabi libnewlib-arm-none-eabi \
+            qemu-system-arm
+
+      - name: Cache FreeRTOS-Kernel V11.1.0
+        uses: actions/cache@v4
+        with:
+          path: third_party/FreeRTOS-Kernel
+          key: freertos-v11.1.0
+
+      - name: Fetch FreeRTOS-Kernel V11.1.0
+        run: make fetch-freertos
+
+      - name: Build Host C + C++ Model and run unit tests + test bench
+        run: make host model test
+
+      - name: Build & audit STM32L476RG @ 80 MHz ELF
+        run: make target-stm32l4 audit-stm32l4
+
+      - name: Audit QEMU CI ELF & run 3-way parity + FreeRTOS stress suite
+        run: make audit-elf parity-qemu
+
+      - name: Run QEMU Cortex-M4 instruction-count load benchmark
+        run: python3 tools/bench_qemu_load.py
+
+      - name: Run independent hidden-generator resilience suite
+        run: make hidden-test

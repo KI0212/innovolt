@@ -79,7 +79,7 @@ STM32L4_SRCS := \
 	$(FREERTOS_DIR)/tasks.c \
 	$(FREERTOS_DIR)/portable/GCC/ARM_CM3/port.c
 
-.PHONY: all host model train test test-unit target audit-elf target-stm32l4 audit-stm32l4 qemu parity-qemu demo plots report-pdf hidden-test fetch-freertos clean
+.PHONY: all host model train test test-unit target audit-elf target-stm32l4 audit-stm32l4 qemu parity-qemu bench-load demo plots report-pdf hidden-test fetch-freertos clean
 
 all: host model
 
@@ -105,6 +105,9 @@ test: host model test-unit
 
 parity-qemu: host model
 	$(PYTHON) tools/run_qemu_parity.py
+
+bench-load:
+	$(PYTHON) tools/bench_qemu_load.py
 
 demo: host
 	bash tools/demo.sh

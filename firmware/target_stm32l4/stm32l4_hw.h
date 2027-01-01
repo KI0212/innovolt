@@ -15,7 +15,7 @@
 /* Core & nominal system clocks. */
 #define STM32L4_HCLK_HZ         80000000u
 #define STM32L4_ADC_SAMPLE_HZ   5000000u
-#define STM32L4_USART2_BAUD     115200u
+#define STM32L4_USART2_BAUD     2000000u /* 80 MHz / 40 = 2.000 Mbaud exact (0.00% err, 200 KB/s) */
 
 /* RM0351 peripheral base addresses. */
 #define TIM2_BASE               0x40000000u
@@ -171,12 +171,19 @@
 #define USART2_CR1              (*(volatile uint32_t *)(USART2_BASE + 0x00u))
 #define USART2_BRR              (*(volatile uint32_t *)(USART2_BASE + 0x0Cu))
 #define USART2_ISR              (*(volatile uint32_t *)(USART2_BASE + 0x1Cu))
+#define USART2_ICR              (*(volatile uint32_t *)(USART2_BASE + 0x20u))
+#define USART2_RDR              (*(volatile uint32_t *)(USART2_BASE + 0x24u))
 #define USART2_TDR              (*(volatile uint32_t *)(USART2_BASE + 0x28u))
 
 #define USART_CR1_UE            (1u << 0)
 #define USART_CR1_RE            (1u << 2)
 #define USART_CR1_TE            (1u << 3)
+#define USART_CR1_RXNEIE        (1u << 5)
+#define USART_CR1_TXEIE         (1u << 7)
+#define USART_ISR_ORE           (1u << 3)
+#define USART_ISR_RXNE          (1u << 5)
 #define USART_ISR_TXE           (1u << 7)
+#define USART_ICR_ORECF         (1u << 3)
 
 /* STM32L476RG NVIC IRQ numbers (RM0351 Table 58). */
 #define STM32L4_IRQN_DMA1_CH1   11u
@@ -187,11 +194,22 @@
 /* Configure HSI16 -> PLL (M=2, N=20, R=2) = 80 MHz HCLK with Flash ART + 4 wait states. */
 void stm32l4_clock_80mhz_init(void);
 
-/* Configure PA2/PA3 (AF7) and USART2 @ 115200 baud (8N1, BRR = 694 @ 80 MHz). */
+/* Configure PA2/PA3 (AF7) and USART2 @ 2.000 Mbaud (8N1, BRR = 40 @ 80 MHz)
+ * with interrupt-driven lock-free TX (2 KB) and RX command (64 B) ring buffers. */
 void stm32l4_usart2_init(void);
 
-/* Non-blocking USART2 write matching hp_uart_write_fn; returns bytes queued immediately. */
+/* Non-blocking USART2 write into the TX-interrupt ring matching hp_uart_write_fn;
+ * enables TXEIE and returns bytes queued immediately (zero busy-wait). */
 uint32_t stm32l4_usart2_write_nonblock(const uint8_t *data, uint32_t len, void *ctx);
+
+/* Pop one byte from the RXNE interrupt command ring (returns 1 if byte read, 0 if empty). */
+int stm32l4_usart2_read_byte(uint8_t *out_byte);
+
+/* TX drop counter for backpressure diagnostics. */
+uint32_t stm32l4_usart2_tx_drops(void);
+
+/* USART2 TXE/RXNE ISR helper (called from USART2_IRQHandler). */
+void stm32l4_usart2_irq_handler(void);
 
 /* Initialize PA0/PA1 analog inputs (with STM32L476 ASCR switches), dual regular
  * simultaneous ADC1+ADC2 (5 MSPS TIM2_TRGO pace, 12-bit, ADC_AWD1 on Ch5), and

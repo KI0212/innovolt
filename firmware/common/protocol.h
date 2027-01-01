@@ -13,6 +13,11 @@
 #define HP_MSG_HISTOGRAM      0x03u
 #define HP_MSG_LOG_DIGEST     0x04u
 
+/* Host-to-device framed control commands (same 0xA5 0x5A + CRC-16/CCITT format). */
+#define HP_CMD_START_RESET     0x10u
+#define HP_CMD_CLEAR_FAULTS    0x11u
+#define HP_CMD_REQUEST_SUMMARY 0x12u
+
 #define HP_HIST_KIND_RBC      0u
 #define HP_HIST_KIND_PLT      1u
 #define HP_HIST_CHUNK_BINS    32u
@@ -176,5 +181,18 @@ uint32_t hp_fnv1a_update(uint32_t hash, const uint8_t *data, uint32_t len);
 uint32_t hp_pack_frame(uint8_t *out_buf, uint32_t out_cap,
                        uint8_t msg_type, uint16_t seq_no,
                        const uint8_t *payload, uint16_t payload_len);
+
+/* Incremental byte-by-byte framed command parser (reuses 0xA5 0x5A + CRC-16/CCITT). */
+typedef struct {
+    uint8_t  state;
+    uint8_t  buf[24];
+    uint16_t pos;
+    uint16_t expected_len;
+} HpCmdDecoder;
+
+void hp_cmd_decoder_init(HpCmdDecoder *dec);
+/* Feed one received UART byte. Returns decoded msg_type (e.g. HP_CMD_START_RESET)
+ * when a valid CRC-protected command frame completes, or 0 otherwise. */
+uint8_t hp_cmd_decoder_feed(HpCmdDecoder *dec, uint8_t byte);
 
 #endif /* HEMOPULSE_PROTOCOL_H */

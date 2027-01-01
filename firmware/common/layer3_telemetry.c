@@ -22,6 +22,10 @@ void layer3_init(Layer3State *st) {
     }
 }
 
+void layer3_reset_run(Layer3State *st) {
+    layer3_init(st);
+}
+
 int layer3_flush_pending(Layer3State *st, hp_uart_write_fn write_fn, void *ctx) {
     if (st->tx_len == 0u) {
         return 1;
