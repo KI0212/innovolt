@@ -197,8 +197,8 @@ static inline void update_half_health(Layer1State *st, uint32_t n,
 }
 
 /* Ultra-lean 4-point skewed health, baseline, and optional MAD upkeep (~0.7 insns/pair).
- * Requires 2 consecutive flat halves before latching CH*_FAULT (prevents false trips on
- * 4-point quantized baseline coincidence while still catching real disconnects in ~205 us). */
+ * If the 4 sampled points appear flat or railed (e.g. very low <=0.5-count noise or a real
+ * disconnect), scans the entire half-buffer to confirm before counting toward CH*_FAULT. */
 static void update_health_4pt(Layer1State *st, const AdcSamplePair *samples,
                               uint32_t n, uint32_t sat1_extra, uint32_t sat2_extra,
                               uint32_t sat_flag_thr, uint8_t update_mad) {
@@ -239,6 +239,33 @@ static void update_health_4pt(Layer1State *st, const AdcSamplePair *samples,
         }
         if (r2 > 0u && r2 < sat_level && d2 < (int32_t)thr_hi) {
             bl2_q16 += (((int32_t)r2 << 16) - bl2_q16) >> 3;
+        }
+    }
+
+    if (n >= 64u) {
+        if ((st->ch1_flat_streak < 3u) &&
+            ((max1 == min1) || (min1 >= sat_level) || (max1 == 0u))) {
+            uint32_t j;
+            for (j = 0u; j < n; ++j) {
+                uint16_t v = samples[j].ch1;
+                if (v < min1) min1 = v;
+                if (v > max1) max1 = v;
+                if ((max1 != min1) && (min1 < sat_level) && (max1 != 0u)) {
+                    break;
+                }
+            }
+        }
+        if ((st->ch2_flat_streak < 3u) &&
+            ((max2 == min2) || (min2 >= sat_level) || (max2 == 0u))) {
+            uint32_t j;
+            for (j = 0u; j < n; ++j) {
+                uint16_t v = samples[j].ch2;
+                if (v < min2) min2 = v;
+                if (v > max2) max2 = v;
+                if ((max2 != min2) && (min2 < sat_level) && (max2 != 0u)) {
+                    break;
+                }
+            }
         }
     }
 

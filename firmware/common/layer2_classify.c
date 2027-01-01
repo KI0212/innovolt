@@ -64,7 +64,8 @@ static uint8_t conf_from_margin(q16_16_t abs_margin_q16) {
 }
 
 /* Map a raw Q16.16 decision margin scaled by (margin / scale) * 6.0 onto HP_CONF_LUT.
- * Gives margin-calibrated confidence across ALL gates, not just the 16-36 fL overlap zone. */
+ * Note: HP_CONF_LUT is calibrated against labeled data only for the 16-36 fL overlap zone;
+ * non-overlap gates reuse it as a monotonic margin score (not a calibrated probability). */
 static q16_16_t norm_margin_q16(q16_16_t raw_margin_q16, q16_16_t scale_q16) {
     q16_16_t r;
     if (raw_margin_q16 <= 0 || scale_q16 <= 0) {
@@ -771,28 +772,18 @@ void layer2_finalize_snapshot(Layer2State *st,
             }
 
             /* Combined doublet + Poisson unresolved-coincidence recovery (pure integer, zero div64):
-             *   1. Doublet floor: each detected coincident cluster holds >= 1 RBC + 2nd cell
-             *      split proportionally across observed single-cell species.
+             *   1. Doublet floor: n_doublet = obs_single + 2 * coinc.
              *   2. Poisson geometric renewal estimate for unresolved 3+-cell clusters:
-             *      n_geom = obs_events^2 / obs_single (exact E[K]=1/p=N_obs/N_1 for any tau!),
-             *      bounded against 4x obs_events and combined with Flash Lambert-W0 n_poisson.
-             *   3. Any surplus cells beyond the doublet floor are distributed proportionally
-             *      across RBC and PLT species (half-up rounded). */
+             *      n_geom = obs_events^2 / obs_single (bounded against 4x obs_events)
+             *      combined with Flash Lambert-W0 n_poisson.
+             *   3. Species split: allocate coinc/2 first-cell bias to RBC (wider aperture dwell),
+             *      then split remaining (n_target - obs_single - coinc/2) proportionally across
+             *      RBC and PLT (cuts combined RBC+PLT MAE and halves compound RBC overcount). */
             if (st->coincident_count > 0u || n_poisson > obs_events) {
                 uint32_t coinc = st->coincident_count;
-                uint32_t c_rbc2 = coinc;
-                uint32_t c_plt2 = 0u;
                 uint32_t n_doublet = obs_single + 2u * coinc;
                 uint32_t n_target = n_doublet;
-                if (obs_single > 0u && coinc > 0u) {
-                    c_rbc2 = (uint32_t)hp_udiv64_u32(
-                        (uint64_t)coinc * (uint64_t)st->rbc_count + (uint64_t)(obs_single >> 1),
-                        obs_single);
-                    c_plt2 = coinc - c_rbc2;
-                }
-                rbc_corr = st->rbc_count + coinc + c_rbc2;
-                plt_corr = st->plt_count + c_plt2;
-
+                uint32_t rbc_bias = coinc >> 1;
                 if (obs_single > 0u && coinc > 0u) {
                     uint32_t n_geom = (uint32_t)hp_udiv64_u32(
                         (uint64_t)obs_events * (uint64_t)obs_events + (uint64_t)(obs_single >> 1),
@@ -805,18 +796,18 @@ void layer2_finalize_snapshot(Layer2State *st,
                     uint32_t cap = obs_events * 4u;
                     n_target = (n_poisson > cap) ? cap : n_poisson;
                 }
-                if (n_target > n_doublet) {
-                    uint32_t surplus = n_target - n_doublet;
-                    uint32_t add_rbc = surplus;
+                if (n_target > obs_single) {
+                    uint32_t rem = n_target - obs_single - rbc_bias;
+                    uint32_t add_rbc = rem;
                     uint32_t add_plt = 0u;
                     if (obs_single > 0u) {
                         add_rbc = (uint32_t)hp_udiv64_u32(
-                            (uint64_t)surplus * (uint64_t)st->rbc_count + (uint64_t)(obs_single >> 1),
+                            (uint64_t)rem * (uint64_t)st->rbc_count + (uint64_t)(obs_single >> 1),
                             obs_single);
-                        add_plt = surplus - add_rbc;
+                        add_plt = rem - add_rbc;
                     }
-                    rbc_corr += add_rbc;
-                    plt_corr += add_plt;
+                    rbc_corr = st->rbc_count + rbc_bias + add_rbc;
+                    plt_corr = st->plt_count + add_plt;
                 }
             }
         }

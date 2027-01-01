@@ -109,7 +109,7 @@ For a Gaussian, $W_{\text{eff}} \approx 1.064 \times \text{FWHM}$ **regardless o
    - *Subtlety:* Comparing `W_eff` against `weff_ema + 3 µs` lets unimodal clogged RBCs still enter the MCV estimate so `compound_high_conc_clog_macro` still detects `MACROCYTIC` alongside `PARTIAL_CLOG`!
 7. **Clear PLT (`< 16 fL`) / Clear RBC (`≥ 36 fL`):** Verified against scatter ratio (unless `CH2_FAULT` is active, in which case scatter checks fall back safely).
 8. **Overlap Zone (`16–36 fL`):** Quantized 4-feature logistic regression (`[V_fl, scatter_ratio, W_eff, form_factor]`) trained offline in [train_classifier.py](../tools/train_classifier.py) and stored as `const q16_16_t` in [model_params.h](../firmware/common/model_params.h):
-   - **Every classification gate** (Bubble, Sat, Trunc, Noise, Off-axis, Coincident, Clear PLT, Clear RBC, Overlap) derives `confidence_q8` from its normalized Q16.16 margin via `norm_margin_q16()` and `HP_CONF_LUT[]` (no hard-coded per-gate constants).
+   - **Overlap zone uses labeled calibration; other gates emit a monotonic margin score** mapped through `HP_CONF_LUT[]` (not calibrated probabilities outside `16–36 fL`).
    - If `|score| < 1.00` (`HP_OVL_ABSTAIN_MARGIN_Q16`), we **do not guess** — emit `CLASS_UNKNOWN` with low confidence (`ambiguous_overlap`: **`226/269` matched `UNKNOWN, 84.0%`, `227` emitted**, mean conf **`53.7%`**) and `HP_FEAT_MARGIN_LOW` in `feature_mask`.
 
 ### Paralyzable Poisson Coincidence Correction (Flash LUT)
@@ -138,11 +138,11 @@ Optional **50 fL reference-bead calibration (`--cal-bead`)** rescales `inv_gain_
 
 ### Real Timing, Energy, CPU-Load & QEMU Instruction Counts (STM32L476RG @ 80 MHz)
 - **Layer 2 (`Classify_Task`):** modeled max **`380 cycles` (`4.75 µs @ 80 MHz`)** — **3.1× below** the `15 µs` (`1,200`-cycle) hard limit (`290.5–301.7 insns/ev` in `bench-load`; `268.7` non-BIST parity ELF). DS10198 datasheet-based L2 energy @ 80 MHz: **`94.0–96.8 nJ/pulse`** LDO (`24.0 mW`) / **`40.3–41.5 nJ/pulse`** SMPS (`10.3 mW`).
-- **Fast-scan Layer 1 + L2 (`tools/bench_qemu_load.py`, QEMU Thumb-2 insns, NO `AWD1`):**
-  - `quiet`: **`2.26 L1 insns/pair` (`14.1%` @ 80 MHz)**
-  - `normal`: **`5.27 L1 insns/pair` (`33.0%`) + `290.5 L2 insns/ev` (`1.8%`) = `34.7%` total**
-  - `high_count`: **`5.79 L1 insns/pair` (`36.2%`) + `293.6 L2 insns/ev` (`2.7%`) = `38.9%` total**
-  - `burst_20k`: **`7.09 L1 insns/pair` (`44.3%`) + `301.7 L2 insns/ev` (`4.4%`) = `48.8%` total**
+- **Fast-scan Layer 1 + L2 (`tools/bench_qemu_load.py`, QEMU `-accel tcg,one-insn-per-tb=on -d exec,nochain`, NO `AWD1`, fails on 0 insns):**
+  - `quiet (σ=0.5)`: **`3.17 L1 insns/pair` (`19.8%` @ 80 MHz)**
+  - `normal`: **`5.29 L1 insns/pair` (`33.0%`) + `290.5 L2 insns/ev` (`1.8%`) = `34.8%` total**
+  - `high_count`: **`5.81 L1 insns/pair` (`36.3%`) + `293.3 L2 insns/ev` (`2.7%`) = `39.0%` total**
+  - `burst_20k`: **`7.11 L1 insns/pair` (`44.4%`) + `301.7 L2 insns/ev` (`4.4%`) = `48.9%` total**
 - **Calibrated `CycleModel` @ 80 MHz:** `normal 27.5%`, `high_count 34.7%`, `sustained_10k 35.6%`, `burst_20k 50.4%`.
 - **Pending real-hardware step:** QEMU `mps2-an386` software TCG leaves `DWT->CYCCNT = 0`, so `bench-load` counts compiled Thumb-2 instructions, not silicon cycles with Flash/pipeline stalls. `main_stm32l4.c` enables `DWT->CYCCNT` for both L1 and L2 so real cycle counts can be recorded on a physical Nucleo-L476RG.
 
@@ -172,11 +172,11 @@ Optional **50 fL reference-bead calibration (`--cal-bead`)** rescales `inv_gain_
 - **Q: What happens if a channel fails (stuck or open)?**
   Half-buffer variance/rail checks detect `CH1_FAULT` / `CH2_FAULT` immediately. On `CH1_FAULT`, firmware suppresses reported cell counts to `0` (`demo.sh` demonstrates this live); on `CH2_FAULT`, `weff_ema` stays active and clear-zone RBC/PLT counting continues safely.
 - **Q: What are the exact Flash and SRAM sizes for default vs. parity builds?**
-  **STM32L476RG (`hemopulse_stm32l4.elf`):** **`FLASH=27,308 B`**, **`SRAM=24,568/32,768 B`** (`8,200 B` free, incl. 2 KB `USART2` TX + 64 B RX rings). QEMU CI default: **`FLASH=27,420 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free). Parity ELF: **`FLASH=47,080 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free) — larger Flash only because it embeds the 5,120-sample-pair (`20 KB`) shared binary vector in `.rodata` Flash alongside boot BIST (`selftest.c`) with `0 B` extra SRAM.
+  **STM32L476RG (`hemopulse_stm32l4.elf`):** **`FLASH=27,548 B`**, **`SRAM=24,576/32,768 B`** (`8,192 B` free, incl. 2 KB `USART2` TX + 64 B RX rings). QEMU CI default: **`FLASH=27,532 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free). Parity ELF: **`FLASH=47,192 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free) — larger Flash only because it embeds the 5,120-sample-pair (`20 KB`) shared binary vector in `.rodata` Flash alongside boot BIST (`selftest.c`) with `0 B` extra SRAM.
 - **Q: What are the key commands to reproduce everything?**
   ```bash
   make host model              # Host C + C++ model
-  make test                    # 19-section unit tests + 32-case Poisson bench + --use-awd1
+  make test                    # 21-section unit tests + 32-case Poisson bench + --use-awd1
   make audit-elf               # QEMU CI harness build + zero-float/div/SRAM ELF audit
   make target-stm32l4 audit-stm32l4  # STM32L476RG @ 80 MHz RM0351 ELF + audit
   make parity-qemu             # 3-way Host == C++ == QEMU CI (8.2.2+11.x traces)

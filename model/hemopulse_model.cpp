@@ -585,6 +585,26 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                     bl2_q16 += ((static_cast<int32_t>(r2) << 16) - bl2_q16) >> 3;
                 }
             }
+            if (chunk >= 64u) {
+                if ((ch1_flat_streak < 3u) &&
+                    ((max1 == min1) || (min1 >= sat_level_) || (max1 == 0u))) {
+                    for (uint32_t j = 0u; j < chunk; ++j) {
+                        uint16_t v = samples[off + j].ch1;
+                        if (v < min1) min1 = v;
+                        if (v > max1) max1 = v;
+                        if ((max1 != min1) && (min1 < sat_level_) && (max1 != 0u)) break;
+                    }
+                }
+                if ((ch2_flat_streak < 3u) &&
+                    ((max2 == min2) || (min2 >= sat_level_) || (max2 == 0u))) {
+                    for (uint32_t j = 0u; j < chunk; ++j) {
+                        uint16_t v = samples[off + j].ch2;
+                        if (v < min2) min2 = v;
+                        if (v > max2) max2 = v;
+                        if ((max2 != min2) && (min2 < sat_level_) && (max2 != 0u)) break;
+                    }
+                }
+            }
             if (mad_hits > 0u) {
                 int32_t est_hi = (6 * (mad1_q16 >> 12)) >> 4;
                 if (est_hi < static_cast<int32_t>(thr_hi_min_)) est_hi = static_cast<int32_t>(thr_hi_min_);
@@ -1033,18 +1053,9 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             }
             if (out.coincident_count > 0u || n_poisson > obs_events) {
                 uint32_t coinc = out.coincident_count;
-                uint32_t c_rbc2 = coinc, c_plt2 = 0u;
                 uint32_t n_doublet = obs_single + 2u * coinc;
                 uint32_t n_target = n_doublet;
-                if (obs_single > 0u && coinc > 0u) {
-                    c_rbc2 = static_cast<uint32_t>(
-                        (static_cast<uint64_t>(coinc) * static_cast<uint64_t>(out.rbc_count) +
-                         static_cast<uint64_t>(obs_single >> 1)) /
-                        static_cast<uint64_t>(obs_single));
-                    c_plt2 = coinc - c_rbc2;
-                }
-                out.rbc_count_corrected = out.rbc_count + coinc + c_rbc2;
-                out.plt_count_corrected = out.plt_count + c_plt2;
+                uint32_t rbc_bias = coinc >> 1;
                 if (obs_single > 0u && coinc > 0u) {
                     uint32_t n_geom = static_cast<uint32_t>(
                         (static_cast<uint64_t>(obs_events) * static_cast<uint64_t>(obs_events) +
@@ -1058,18 +1069,19 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                     uint32_t cap = obs_events * 4u;
                     n_target = (n_poisson > cap) ? cap : n_poisson;
                 }
-                if (n_target > n_doublet) {
-                    uint32_t surplus = n_target - n_doublet;
-                    uint32_t add_rbc = surplus, add_plt = 0u;
+                if (n_target > obs_single) {
+                    uint32_t rem = n_target - obs_single - rbc_bias;
+                    uint32_t add_rbc = rem;
+                    uint32_t add_plt = 0u;
                     if (obs_single > 0u) {
                         add_rbc = static_cast<uint32_t>(
-                            (static_cast<uint64_t>(surplus) * static_cast<uint64_t>(out.rbc_count) +
+                            (static_cast<uint64_t>(rem) * static_cast<uint64_t>(out.rbc_count) +
                              static_cast<uint64_t>(obs_single >> 1)) /
                             static_cast<uint64_t>(obs_single));
-                        add_plt = surplus - add_rbc;
+                        add_plt = rem - add_rbc;
                     }
-                    out.rbc_count_corrected += add_rbc;
-                    out.plt_count_corrected += add_plt;
+                    out.rbc_count_corrected = out.rbc_count + rbc_bias + add_rbc;
+                    out.plt_count_corrected = out.plt_count + add_plt;
                 }
             }
         }

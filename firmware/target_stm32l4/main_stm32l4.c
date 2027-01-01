@@ -56,12 +56,18 @@ static volatile uint32_t g_awd_irq_cnt = 0u;
 static volatile uint32_t g_awd_skipped_halves = 0u;
 static volatile uint32_t g_summary_req = 0u;
 
-/* Host-command atomic flags (set in Telemetry_Task, consumed cleanly at boundaries). */
+/* Host-command atomic flags (set in Telemetry_Task, consumed via 3-stage drain handshake).
+ * Producers NEVER call *_Ring_init() while a lower-priority consumer may be mid-pop:
+ *   L1 pauses -> resets L1 -> notifies L2;
+ *   L2 drains g_event_ring (sole consumer) -> pauses -> resets L2 -> notifies L3;
+ *   L3 drains g_flagged_ring (sole consumer) -> resets L3 -> resumes L2 & L1. */
 static volatile uint32_t g_cmd_l1_reset_req = 0u;
 static volatile uint32_t g_cmd_l1_clear_fault_req = 0u;
 static volatile uint32_t g_cmd_l2_reset_req = 0u;
 static volatile uint32_t g_cmd_l2_clear_fault_req = 0u;
 static volatile uint32_t g_cmd_l3_reset_req = 0u;
+static volatile uint32_t g_l1_paused = 0u;
+static volatile uint32_t g_l2_paused = 0u;
 
 /* Live silicon DWT->CYCCNT profiling for Layer 1 (read via SWD/debugger or telemetry). */
 static volatile uint32_t g_l1_max_cycles = 0u;
@@ -171,7 +177,7 @@ static void Pulse_ISR_Task(void *arg) {
             uint32_t dt;
 
             if (__atomic_exchange_n(&g_cmd_l1_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
-                PulseEventRing_init(&g_event_ring);
+                __atomic_store_n(&g_l1_paused, 1u, __ATOMIC_RELEASE);
                 layer1_reset_run(&g_l1);
                 g_l1_max_cycles = 0u;
                 g_l1_sum_cycles = 0u;
@@ -196,6 +202,11 @@ static void Pulse_ISR_Task(void *arg) {
 
             awd_hit = g_half_awd_flag[half_idx];
             (void)__atomic_fetch_and(&g_half_pending_mask, ~(1u << half_idx), __ATOMIC_ACQ_REL);
+
+            if (__atomic_load_n(&g_l1_paused, __ATOMIC_ACQUIRE) != 0u) {
+                pending = __atomic_load_n(&g_half_pending_mask, __ATOMIC_ACQUIRE);
+                continue;
+            }
 
             if (awd_hit == 0u && g_l1.state == 0u && g_l1.rearm_active == 0u && g_l1.idle_samples >= 128u) {
                 g_awd_skipped_halves++;
@@ -246,7 +257,9 @@ static void Classify_Task(void *arg) {
         (void)ulTaskNotifyTake(pdTRUE, 20u);
 
         if (__atomic_exchange_n(&g_cmd_l2_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
-            FlaggedEventRing_init(&g_flagged_ring);
+            /* Sole consumer drains g_event_ring safely (tail = head, never zeroes head). */
+            PulseEventRing_drain(&g_event_ring);
+            __atomic_store_n(&g_l2_paused, 1u, __ATOMIC_RELEASE);
             layer2_reset_run(&g_l2);
             __atomic_store_n(&g_cmd_l3_reset_req, 1u, __ATOMIC_RELEASE);
             xTaskNotifyGive(g_h_l3);
@@ -255,7 +268,14 @@ static void Classify_Task(void *arg) {
             layer2_clear_faults(&g_l2);
         }
 
+        if (__atomic_load_n(&g_l2_paused, __ATOMIC_ACQUIRE) != 0u) {
+            continue;
+        }
+
         while (PulseEventRing_pop(&g_event_ring, &ev)) {
+            if (__atomic_load_n(&g_cmd_l2_reset_req, __ATOMIC_ACQUIRE) != 0u) {
+                break;
+            }
             uint32_t hflags = __atomic_load_n(&g_l1.sticky_health_flags, __ATOMIC_ACQUIRE)
                               | g_boot_health_flags;
             uint32_t c0 = DWT_CYCCNT;
@@ -294,6 +314,7 @@ static void Telemetry_Task(void *arg) {
                 __atomic_store_n(&g_cmd_l1_reset_req, 1u, __ATOMIC_RELEASE);
                 __atomic_store_n(&g_summary_req, 0u, __ATOMIC_RELEASE);
                 pub_stage = 0u;
+                xTaskNotifyGive(g_h_l1);
             } else if (cmd == HP_CMD_CLEAR_FAULTS) {
                 __atomic_store_n(&g_cmd_l1_clear_fault_req, 1u, __ATOMIC_RELEASE);
             } else if (cmd == HP_CMD_REQUEST_SUMMARY) {
@@ -303,8 +324,14 @@ static void Telemetry_Task(void *arg) {
         }
 
         if (__atomic_exchange_n(&g_cmd_l3_reset_req, 0u, __ATOMIC_ACQ_REL) != 0u) {
+            /* Sole consumer drains g_flagged_ring safely, resets L3, then resumes L2 & L1. */
+            FlaggedEventRing_drain(&g_flagged_ring);
             layer3_reset_run(&g_l3);
             pub_stage = 0u;
+            __atomic_store_n(&g_l2_paused, 0u, __ATOMIC_RELEASE);
+            __atomic_store_n(&g_l1_paused, 0u, __ATOMIC_RELEASE);
+            xTaskNotifyGive(g_h_l2);
+            xTaskNotifyGive(g_h_l1);
         }
 
         if (pub_stage == 0u) {

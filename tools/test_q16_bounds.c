@@ -543,7 +543,7 @@ int main(void) {
         Layer2State l2;
         StatsSnapshot snap;
 
-        /* Parity-like mixture: rbc=5, plt=4, coinc=1 -> c_rbc2 = (5+4)/9 = 1 -> (7, 4) */
+        /* Parity-like mixture: rbc=5, plt=4, coinc=1 -> rbc_bias=0, rem=2 -> (6, 5), total=11 */
         layer2_init(&l2, 0u);
         l2.rbc_count = 5u;
         l2.plt_count = 4u;
@@ -551,7 +551,7 @@ int main(void) {
         l2.total_events = 10u;
         layer2_finalize_snapshot(&l2, 0u, 5120u, 0u, 0u);
         (void)layer2_read_snapshot(&l2, &snap);
-        if (snap.rbc_count_corrected != 7u || snap.plt_count_corrected != 4u ||
+        if (snap.rbc_count_corrected != 6u || snap.plt_count_corrected != 5u ||
             (snap.rbc_count_corrected + snap.plt_count_corrected) !=
                 (snap.rbc_count + snap.plt_count + 2u * snap.coincident_count)) {
             printf("FAIL: doublet recovery (5,4,1) got (%u,%u)\n",
@@ -570,7 +570,7 @@ int main(void) {
                    snap.rbc_count_corrected, snap.plt_count_corrected);
             failures++;
         } else {
-            printf("Doublet recovery conservation PASS (5,4,1->7,4; 0,0,3->6,0)\n");
+            printf("Doublet recovery conservation PASS (5,4,1->6,5; 0,0,3->6,0)\n");
         }
     }
 
@@ -881,6 +881,92 @@ int main(void) {
             failures++;
         } else {
             printf("Commands, clear_faults & run reset (cal preserved) PASS\n");
+        }
+    }
+
+    /* 20. Low-noise (0.5-count) stream must NOT falsely latch CH*_FAULT, real disconnect MUST (N1) */
+    {
+        Layer1State l1;
+        Layer1Config cfg = {4u, 6u, 512u, 4u, 12u, 4080u};
+        PulseEventRing ring;
+        AdcSamplePair buf[HP_DMA_HALF_SAMPLES];
+        uint32_t h, i;
+        int n1_fail = 0;
+
+        layer1_init(&l1, &cfg);
+        PulseEventRing_init(&ring);
+        /* 20 consecutive halves where all 4 skewed health-check points sit exactly on 256,
+         * while sample index 100 carries a tiny +/-1 count fluctuation (~0.5-count noise). */
+        for (h = 0u; h < 20u; ++h) {
+            for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+                buf[i].ch1 = 256u;
+                buf[i].ch2 = 256u;
+            }
+            buf[100].ch1 = (uint16_t)(256u + ((h & 1u) ? 1u : (uint16_t)-1));
+            buf[101].ch2 = (uint16_t)(256u + ((h & 1u) ? (uint16_t)-1 : 1u));
+            layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ring);
+        }
+        if ((l1.sticky_health_flags & (HP_FLG_CH1_FAULT | HP_FLG_CH2_FAULT)) != 0u) {
+            printf("FAIL: N1 low-noise stream latched false fault flags=0x%x\n", l1.sticky_health_flags);
+            n1_fail++;
+        }
+        /* Now feed 3 genuinely flat halves (disconnect) -> MUST latch both faults. */
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = 256u;
+            buf[i].ch2 = 256u;
+        }
+        layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ring);
+        layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ring);
+        layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ring);
+        if ((l1.sticky_health_flags & (HP_FLG_CH1_FAULT | HP_FLG_CH2_FAULT)) !=
+            (HP_FLG_CH1_FAULT | HP_FLG_CH2_FAULT)) {
+            printf("FAIL: N1 genuine disconnect failed to latch flags=0x%x\n", l1.sticky_health_flags);
+            n1_fail++;
+        }
+        if (n1_fail == 0) {
+            printf("N1 low-noise no-false-fault + real disconnect PASS\n");
+        } else {
+            failures += n1_fail;
+        }
+    }
+
+    /* 21. Forced mid-pop preemption during reset via consumer-side drain() (N2) */
+    {
+        PulseEventRing ring;
+        PulseEvent ev;
+        uint32_t saved_t, h_after, k;
+        int n2_fail = 0;
+
+        PulseEventRing_init(&ring);
+        memset(&ev, 0, sizeof(ev));
+        for (k = 0u; k < 10u; ++k) {
+            ev.ts_start = k + 1u;
+            if (!PulseEventRing_push(&ring, &ev)) n2_fail++;
+        }
+        /* Consumer reads tail = 3, gets preempted before storing tail = 4. */
+        for (k = 0u; k < 3u; ++k) {
+            if (!PulseEventRing_pop(&ring, &ev)) n2_fail++;
+        }
+        saved_t = ring.tail; /* == 3 */
+        /* Producer pauses (does NOT call init!); consumer resumes & finishes pop, then drains. */
+        ring.tail = saved_t + 1u; /* == 4 */
+        h_after = ring.head;      /* == 10 (monotonic, never reset to 0!) */
+        PulseEventRing_drain(&ring);
+        if (PulseEventRing_count(&ring) != 0u || ring.head != h_after || ring.tail != h_after) {
+            printf("FAIL: N2 drain count=%u head=%u tail=%u\n",
+                   PulseEventRing_count(&ring), ring.head, ring.tail);
+            n2_fail++;
+        }
+        /* Subsequent pushes and pops for the new run must succeed cleanly. */
+        ev.ts_start = 999u;
+        if (!PulseEventRing_push(&ring, &ev) || !PulseEventRing_pop(&ring, &ev) || ev.ts_start != 999u) {
+            printf("FAIL: N2 post-drain push/pop failed\n");
+            n2_fail++;
+        }
+        if (n2_fail == 0) {
+            printf("N2 consumer-side ring drain reset (no underflow) PASS\n");
+        } else {
+            failures += n2_fail;
         }
     }
 

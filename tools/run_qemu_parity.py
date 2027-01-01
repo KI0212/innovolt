@@ -416,6 +416,37 @@ TRACE_LINE_RE = re.compile(
 )
 
 
+def detect_one_insn_flag() -> list[str]:
+    """Return QEMU flag that forces 1 instruction per translation block (zero disassembler needed)."""
+    for flags in (["-accel", "tcg,one-insn-per-tb=on"], ["-singlestep"]):
+        p = subprocess.run(
+            ["qemu-system-arm", *flags, "-machine", "mps2-an386", "-help"],
+            capture_output=True, text=True,
+        )
+        if p.returncode == 0:
+            return flags
+    raise RuntimeError("QEMU supports neither -accel tcg,one-insn-per-tb=on nor -singlestep")
+
+
+def parse_qemu_exec_lines(lines: list[str], ranges: dict[str, tuple[int, int]]) -> dict[str, int]:
+    """Count executed instructions from QEMU -d exec,nochain with one-insn-per-tb enabled.
+
+    Does NOT depend on QEMU emitting disassembly (works on Ubuntu's QEMU 8.2.2 as well as 11.x).
+    """
+    insns_by_fn = {fn: 0 for fn in ranges}
+    items = list(ranges.items())
+    for line in lines:
+        tm = TRACE_LINE_RE.match(line)
+        if not tm:
+            continue
+        pc = int(tm.group(1), 16)
+        for fn, (s_addr, e_addr) in items:
+            if s_addr <= pc < e_addr:
+                insns_by_fn[fn] += 1
+                break
+    return insns_by_fn
+
+
 def parse_qemu_trace_lines(lines: list[str], ranges: dict[str, tuple[int, int]]) -> dict[str, int]:
     """Parse QEMU -d in_asm,exec,nochain log lines across QEMU 8.2+ and 11.x formats."""
     insns_by_fn = {fn: 0 for fn in ranges}
@@ -458,8 +489,16 @@ def parse_qemu_trace_lines(lines: list[str], ranges: dict[str, tuple[int, int]])
 
 
 def self_test_trace_parser() -> bool:
-    """Verify trace parser against both QEMU 8.2.2 and QEMU 11.x log formats."""
+    """Verify exec-only (no disassembler) and in_asm+exec parsers on QEMU 8.2.2 and 11.x formats."""
     ranges = {"layer2_classify_event": (0x1000, 0x1100)}
+    q82_exec = [
+        "Trace 0: 0x7f1234 [00000000/00001000/00000110]",
+        "Trace 0: 0x7f1238 [00000000/00001004/00000110]",
+    ]
+    q11_exec = [
+        "Trace 0: 0x7ddeef1e9300 [00800408/0000000000001000/00000110/ff022200] layer2_classify_event",
+        "Trace 0: 0x7ddeef1e9340 [00800408/0000000000001004/00000110/ff022200] layer2_classify_event",
+    ]
     q82 = [
         "IN: layer2_classify_event",
         "0x00001000:  e92d4ff0  push.w {r4-fp, lr}",
@@ -474,9 +513,11 @@ def self_test_trace_parser() -> bool:
         "",
         "Trace 0: 0x7ddeef1e9300 [00800408/0000000000001000/00000110/ff022200] layer2_classify_event",
     ]
+    e8 = parse_qemu_exec_lines(q82_exec, ranges)["layer2_classify_event"]
+    e11 = parse_qemu_exec_lines(q11_exec, ranges)["layer2_classify_event"]
     r8 = parse_qemu_trace_lines(q82, ranges)["layer2_classify_event"]
     r11 = parse_qemu_trace_lines(q11, ranges)["layer2_classify_event"]
-    return r8 == 2 and r11 == 2
+    return e8 == 2 and e11 == 2 and r8 == 2 and r11 == 2
 
 
 def count_qemu_instructions(
@@ -485,8 +526,8 @@ def count_qemu_instructions(
     samples_processed: int,
     label: str = "with_bist",
 ) -> tuple[dict[str, int], bool]:
-    """Run QEMU with -d in_asm,exec,nochain and count executed Thumb-2 instructions
-    falling within layer2_classify_event and all Layer 1 capture functions."""
+    """Run QEMU with one-insn-per-tb and -d exec,nochain (no disassembler required) and count
+    executed Thumb-2 instructions within layer2_classify_event and all Layer 1 capture functions."""
     nm_out = subprocess.run(
         ["arm-none-eabi-nm", "-S", elf_path], capture_output=True, text=True, check=True
     ).stdout
@@ -513,15 +554,16 @@ def count_qemu_instructions(
     lo_addr = min(s for s, _ in ranges.values())
     hi_addr = max(e for _, e in ranges.values())
     dfilter = f"0x{lo_addr:x}..0x{hi_addr - 1:x}"
+    one_insn = detect_one_insn_flag()
     try:
         run_qemu_elf(
             elf_path,
-            timeout_s=45,
-            extra_args=["-d", "in_asm,exec,nochain", "-dfilter", dfilter, "-D", trace_path],
+            timeout_s=60,
+            extra_args=[*one_insn, "-d", "exec,nochain", "-dfilter", dfilter, "-D", trace_path],
         )
         with open(trace_path, "r", encoding="utf-8", errors="replace") as f:
             lines = f.read().splitlines()
-        raw_counts = parse_qemu_trace_lines(lines, ranges)
+        raw_counts = parse_qemu_exec_lines(lines, ranges)
         if sum(raw_counts.values()) == 0:
             # Diagnostic preview so any future QEMU trace-format change is obvious immediately.
             print(f"  WARN: 0 instructions matched in {label}; sample log lines:")
@@ -538,7 +580,7 @@ def count_qemu_instructions(
     is_exact = label == "nobist"
     qual = "exact non-BIST" if is_exact else "upper bound incl. boot BIST"
     avg_lbl = "avg" if is_exact else "upper_bound_avg"
-    print(f"\n=== QEMU Executed Instruction Count [{label}] (-d in_asm,exec,nochain -dfilter) ===")
+    print(f"\n=== QEMU Executed Instruction Count [{label}] ({' '.join(one_insn)} -d exec,nochain -dfilter) ===")
     if total_events > 0:
         print(
             f"  layer2_classify_event: total={l2_tot} insns, "

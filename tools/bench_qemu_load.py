@@ -25,7 +25,7 @@ import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pulse_gen  # noqa: E402
-from run_qemu_parity import parse_qemu_trace_lines  # noqa: E402
+from run_qemu_parity import detect_one_insn_flag, parse_qemu_exec_lines  # noqa: E402
 
 BENCH_DIR = os.path.join("build", "l1_bench")
 
@@ -121,8 +121,11 @@ def main() -> int:
     with open(os.path.join(BENCH_DIR, "bench.ld"), "w", encoding="utf-8") as f:
         f.write(BENCH_LD)
 
+    import random
+    rng = random.Random(123)
+    quiet_noisy = array.array("H", [max(0, min(4095, int(round(256 + rng.gauss(0.0, 0.5))))) for _ in range(2 * 20 * 512)])
     cases: list[tuple[str, array.array, int]] = [
-        ("quiet", array.array("H", [256] * (2 * 20 * 512)), 0),
+        ("quiet", quiet_noisy, 0),
     ]
     for cond in ("normal", "high_count", "burst_20k"):
         sp = pulse_gen.make_condition_spec(cond, "med", "nom", seed=42, duration_s=0.02)
@@ -135,6 +138,8 @@ def main() -> int:
     l2_prefixes = ("layer2_classify_event", "extract_features", "conf_from_margin",
                    "norm_margin_q16", "push_flagged", "record_histogram_")
 
+    one_insn = detect_one_insn_flag()
+    print(f"Using QEMU flags: {' '.join(one_insn)} -d exec,nochain (no disassembler required)")
     print(f"{'Stream':<12} {'Ev(T/E)':>9} {'L1_ins/p':>9} {'L2_ins/ev':>10} {'L1@80M%':>8} {'L2@80M%':>8} {'Tot@80M%':>9}")
     print("-" * 73)
     results = []
@@ -196,14 +201,14 @@ def main() -> int:
         os.close(fd2)
         try:
             subprocess.run([
-                "timeout", "45", "qemu-system-arm", "-machine", "mps2-an386", "-cpu", "cortex-m4",
+                "timeout", "60", "qemu-system-arm", "-machine", "mps2-an386", "-cpu", "cortex-m4",
                 "-nographic", "-monitor", "none", "-serial", f"file:{up}",
                 "-icount", "shift=0,align=off,sleep=off",
                 "-kernel", elf, "-semihosting-config", "enable=on,target=native",
-                "-d", "in_asm,exec,nochain", "-dfilter", f"0x{lo:x}..0x{hi - 1:x}", "-D", tp,
+                *one_insn, "-d", "exec,nochain", "-dfilter", f"0x{lo:x}..0x{hi - 1:x}", "-D", tp,
             ], check=True)
             with open(tp, "r", encoding="utf-8", errors="replace") as f:
-                counts = parse_qemu_trace_lines(f.read().splitlines(), ranges)
+                counts = parse_qemu_exec_lines(f.read().splitlines(), ranges)
             uart = open(up, encoding="utf-8", errors="replace").read().strip()
         finally:
             if os.path.exists(tp):
@@ -221,6 +226,9 @@ def main() -> int:
         l1_pct = (l1_ip / 16.0) * 100.0
         l2_pct = ((l2_tot / npairs) / 16.0) * 100.0
         tot_pct = l1_pct + l2_pct
+        if l1_ss == 0 or (emitted > 0 and l2_tot == 0):
+            print(f"ERROR: zero instructions counted for {name} (l1_ss={l1_ss}, l2_tot={l2_tot}, emitted={emitted})")
+            all_ok = False
         if tot_pct >= 100.0:
             all_ok = False
         print(f"{name:<12} {true_ev:>4}/{emitted:<4} {l1_ip:>9.2f} {l2_ie:>10.1f} {l1_pct:>7.1f}% {l2_pct:>7.1f}% {tot_pct:>8.1f}%")

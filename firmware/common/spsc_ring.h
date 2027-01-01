@@ -17,6 +17,10 @@
         __atomic_store_n(&r->head, 0u, __ATOMIC_RELAXED);                      \
         __atomic_store_n(&r->tail, 0u, __ATOMIC_RELAXED);                      \
     }                                                                          \
+    static inline void NAME##_drain(NAME *r) {                                 \
+        uint32_t h = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);              \
+        __atomic_store_n(&r->tail, h, __ATOMIC_RELEASE);                       \
+    }                                                                          \
     static inline uint32_t NAME##_count(const NAME *r) {                       \
         uint32_t h = __atomic_load_n(&r->head, __ATOMIC_ACQUIRE);              \
         uint32_t t = __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE);              \

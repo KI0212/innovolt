@@ -560,10 +560,10 @@ def build_report(args: argparse.Namespace) -> bytes:
     yl = draw_arch_diagram(c, COL_L, yl, COL_W)
 
     arch_bullets = [
-        ("L1 Capture (Prio 4):", "ADC1+ADC2 Dual @ 5 MSPS (TIM2_TRGO), DMA1_Ch1 ping-pong (ADC_CDR, 4 KB), 1-shot/half ADC_AWD1, stride-4 scan + blk8 active window, 3-half flat/rail streak, 32 B PulseEvent."),
-        ("L2 Classify (Prio 2):", "Zero libgcc div Q16.16 features (V_fl, W_eff, FF, scatter ratio, dip, sym). OFF_AXIS counts in rbc_count (out of hist). Margin-calibrated HP_CONF_LUT on all gates + UNKNOWN abstention."),
-        ("Indices & Physics:", "128-bin RBC (0-254 fL) & 64-bin PLT (0-31.5 fL); uint64 MCV/RDW/MPV via isqrt_u64. Doublet + Poisson renewal + Lambert-W0 LUT (tau=10 us); independent flag bitmask."),
-        ("L3 Telemetry (Prio 1):", "USART2 @ 2.000 Mbaud (BRR=40 exact, 2 KB TXEIE / 64 B RXNEIE). CRC-16/CCITT (0xA5 0x5A) SUMMARY, FLAGGED, chunked HISTOGRAM, FNV-1a LOG_DIGEST, and HP_CMD_* RX."),
+        ("L1 Capture (Prio 4):", "ADC1+ADC2 Dual @ 5 MSPS, DMA1_Ch1 ping-pong (4 KB), 1-shot/half AWD1, stride-4/blk8, full-buf flat confirm (0.5-cnt safe), 32 B PulseEvent."),
+        ("L2 Classify (Prio 2):", "Zero libgcc div Q16.16. OFF_AXIS in rbc_count (out of hist). coinc/2 RBC bias + renewal + Lambert-W0. Calibrated ovl / margin score elsewhere."),
+        ("Indices & Physics:", "128-bin RBC (0-254 fL) & 64-bin PLT (0-31.5 fL); uint64 MCV/RDW/MPV via isqrt_u64. Tau=10 us LUT (0.000250 err); independent flag bitmask."),
+        ("L3 Telemetry (Prio 1):", "USART2 @ 2 Mbaud (BRR=40, 2 KB TXEIE / 64 B RXNEIE). CRC-16 frames + FNV-1a + 3-stage drain() HP_CMD_START_RESET."),
     ]
     for head, body in arch_bullets:
         c.text(COL_L + 1.0, yl, "\u2022 " + head, font="F2", size=7.0, color=C_NAVY)
@@ -673,12 +673,12 @@ def build_report(args: argparse.Namespace) -> bytes:
         yr = draw_cpu_chart(c, COL_R, yr, COL_W, cpu_rows)
     if qemu_load_rows:
         q_parts = [f"{q['stream'].replace('high_count','high').replace('burst_20k','20k')}={q['total_load_pct_80mhz']:.1f}%" for q in qemu_load_rows]
-        q_summary = "QEMU Thumb-2 insns (bench-load): " + ", ".join(q_parts) + "."
+        q_summary = "QEMU -d exec insns (bench-load): " + ", ".join(q_parts) + "."
     else:
-        q_summary = "QEMU Thumb-2 insns (bench-load): quiet=14.1%, normal=34.7%, high=38.9%, 20k=48.8%."
+        q_summary = "QEMU -d exec insns (bench-load): quiet=19.8%, normal=34.8%, high=39.0%, 20k=48.9%."
     cpu_note = (
-        f"{q_summary} Model L2 max {max_l2_cyc} cyc; L1 scan peaks at {max_l1_cps:.2f} cyc/pair (vs 16.0 budget). "
-        f"Note: QEMU mps2-an386 leaves DWT->CYCCNT=0 (insns, not silicon cycles); no Nucleo-L476RG run yet."
+        f"{q_summary} Fails on 0 insns; no disassembler needed (1-insn-per-tb). Tested on QEMU 11.2.0 "
+        f"(8.2.2 exec format self-tested, not run on Ubuntu 8.2.2). DWT->CYCCNT=0; no board run yet."
     )
     if args.awd1_note:
         cpu_note = cpu_note + " " + args.awd1_note
@@ -710,7 +710,7 @@ def build_report(args: argparse.Namespace) -> bytes:
     yr -= 4.5
     c.rect(COL_R, yr - 33.0, COL_W, 33.0, fill=C_PANEL, stroke=C_BORDER, lw=0.5)
     c.text(COL_R + 6.0, yr - 9.8, f"Hidden-gen: PASS=10 WARN=3 FAIL=3 (Lorentz 72.9%, tau14/18)", font="F2", size=5.65, color=C_NAVY)
-    c.text(COL_R + 6.0, yr - 19.3, f"Poisson Lambert-W0 LUT err: {args.poisson_err}  |  All-gate HP_CONF_LUT", font="F3", size=5.3, color=C_TEAL)
+    c.text(COL_R + 6.0, yr - 19.3, f"Poisson Lambert-W0 LUT err: {args.poisson_err}  |  Ovl cal / margin score", font="F3", size=5.2, color=C_TEAL)
     c.text(COL_R + 6.0, yr - 28.5, "MAF tiny_plt_noisy (s=12): 1t=26.7% | 2t=55.8% | 4t=81.7% | 8t=83.3%.", font="F1", size=5.45, color=C_MUTED)
     yr -= 40.0
 
@@ -733,9 +733,9 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     yr = c.section_header(COL_R, yr, COL_W, "7. 80 MHz Real-Time Strategy & Roadmap")
     notes = [
-        ("Review Fixes:", "Stride-4/blk8 L1 (~18x vs 125 insns/pair), AWD1IE 1-shot/half mask, USART2 2 Mbaud IRQ TX/RX + HP_CMD_*, zero div32/64, OFF_AXIS RBC count, Poisson renewal."),
-        ("Honest Envelopes:", "Zero-drop = 0 SPSC/DMA overflow (burst_20k Det=76.4% Poisson overlap). Hidden FAIL=3: heavy-tail Lorentzian & tau=14/18 us foldover (lambda*tau=0.40>1/e)."),
-        ("CI & Trace Tooling:", ".github/workflows/ci.yml runs host/model/test, audit-stm32l4, parity-qemu (8.2.2+11.x trace self-test), bench-load, and hidden-test."),
+        ("Review #2 Fixes:", "N1 full-buf flat confirm (0.5-cnt safe); N2 3-stage drain() reset; N3 bench-load fails on 0 insns + exec-only QEMU count; compound RBC +3.7%."),
+        ("Honest Envelopes:", "Zero-drop = 0 SPSC/DMA overflow (burst_20k Det=76.4%). Hidden FAIL=3 (Lorentzian, tau14/18 foldover); non-ovl conf is a margin score."),
+        ("CI & QEMU Note:", ".github/workflows/ci.yml warns on the 3 known envelope FAILs and fails on any new FAIL. Ubuntu QEMU 8.2.2 binary not directly re-tested."),
         ("Nucleo-L476RG Next:", "Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles, AWD1 wake latency, 2 Mbaud USART2 TX/RX & bead cal."),
     ]
     for h_n, b_n in notes:
@@ -793,10 +793,10 @@ def main() -> int:
     p.add_argument("--report", default="build/testbench_report.json")
     p.add_argument("--parity-json", default="build/parity_host.json")
     p.add_argument("--qemu-load-json", default="build/qemu_load_report.json")
-    p.add_argument("--sram", type=int, default=24568)
-    p.add_argument("--flash-l4", type=int, default=27308)
-    p.add_argument("--flash-default", type=int, default=27420)
-    p.add_argument("--flash-parity", type=int, default=47080)
+    p.add_argument("--sram", type=int, default=24576)
+    p.add_argument("--flash-l4", type=int, default=27548)
+    p.add_argument("--flash-default", type=int, default=27532)
+    p.add_argument("--flash-parity", type=int, default=47192)
     p.add_argument("--qemu-instr-l1", default="")
     p.add_argument("--qemu-instr-l2", default="")
     p.add_argument("--stm32l4-flash", default="")
