@@ -87,6 +87,16 @@ void layer1_init(Layer1State *st, const Layer1Config *cfg);
 void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
                          uint32_t n, PulseEventRing *out_ring);
 
+/* STM32L4 ADC_AWD1-assisted half-buffer capture:
+ * When awd_triggered == 0 (no sample crossed hardware AWD1 window at 5 MSPS,
+ * 0 CPU cycles) and Layer 1 is IDLE, performs O(1) decimated health/baseline
+ * upkeep instead of running the per-sample MAF/hysteresis loop across all n pairs.
+ * When awd_triggered != 0 or a pulse is in progress, delegates to layer1_process_half().
+ */
+void layer1_process_half_awd(Layer1State *st, const AdcSamplePair *samples,
+                             uint32_t n, uint8_t awd_triggered,
+                             PulseEventRing *out_ring);
+
 /* Flush an in-progress pulse at end of finite stream. */
 void layer1_flush(Layer1State *st, PulseEventRing *out_ring);
 

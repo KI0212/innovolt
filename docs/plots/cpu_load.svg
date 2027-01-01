@@ -1,67 +1,67 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" width="760" height="320" font-family="Helvetica, Arial, sans-serif">
-  <title>Estimated CPU Load at 80 MHz vs 160 MHz</title>
-  <rect x="0" y="0" width="760" height="320" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
-  <text x="24.0" y="28.0" font-size="15" fill="#0f172a" font-weight="bold" text-anchor="start">Estimated Cortex-M4 CPU Load: 80 MHz vs. 160 MHz</text>
-  <text x="24.0" y="46.0" font-size="10.5" fill="#64748b" font-weight="normal" text-anchor="start">Stacked Layer 1 (5 MSPS software capture) + Layer 2 (Q16.16 classify) from CycleModel</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 336" width="760" height="336" font-family="Helvetica, Arial, sans-serif">
+  <title>STM32L476RG 80 MHz CPU Load: SW Polling vs ADC_AWD1 Gated</title>
+  <rect x="0" y="0" width="760" height="336" rx="6" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="24.0" y="28.0" font-size="15" fill="#0f172a" font-weight="bold" text-anchor="start">STM32L476RG @ 80 MHz: SW Polling vs. ADC_AWD1</text>
+  <text x="24.0" y="46.0" font-size="10.2" fill="#64748b" font-weight="normal" text-anchor="start">Stacked Layer 1 (5 MSPS capture) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz</text>
   <rect x="510.0" y="18.0" width="12.0" height="12.0" fill="#1e3a5f" rx="2.0"/>
   <text x="527.0" y="28.0" font-size="10" fill="#0f172a" font-weight="normal" text-anchor="start">L1 Capture (% CPU)</text>
   <rect x="642.0" y="18.0" width="12.0" height="12.0" fill="#0d9488" rx="2.0"/>
   <text x="659.0" y="28.0" font-size="10" fill="#0f172a" font-weight="normal" text-anchor="start">L2 Classify (% CPU)</text>
   <line x1="510.0" y1="41.0" x2="526.0" y2="41.0" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="4,3"/>
-  <text x="531.0" y="45.0" font-size="10" fill="#dc2626" font-weight="bold" text-anchor="start">100% Real-Time Ceiling</text>
-  <rect x="148.0" y="72.0" width="540.0" height="198.0" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.0" rx="3.0"/>
-  <line x1="148.0" y1="72.0" x2="148.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="148.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">0%</text>
-  <line x1="225.1" y1="72.0" x2="225.1" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="225.1" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">20%</text>
-  <line x1="302.3" y1="72.0" x2="302.3" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="302.3" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">40%</text>
-  <line x1="379.4" y1="72.0" x2="379.4" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="379.4" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">60%</text>
-  <line x1="456.6" y1="72.0" x2="456.6" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="456.6" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">80%</text>
-  <line x1="533.7" y1="72.0" x2="533.7" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="533.7" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">100%</text>
-  <line x1="610.9" y1="72.0" x2="610.9" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
-  <text x="610.9" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">120%</text>
+  <text x="531.0" y="45.0" font-size="10" fill="#dc2626" font-weight="bold" text-anchor="start">100% Ceiling @ 80 MHz</text>
+  <rect x="156.0" y="72.0" width="532.0" height="198.0" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.0" rx="3.0"/>
+  <line x1="156.0" y1="72.0" x2="156.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="156.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">0%</text>
+  <line x1="232.0" y1="72.0" x2="232.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="232.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">20%</text>
+  <line x1="308.0" y1="72.0" x2="308.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="308.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">40%</text>
+  <line x1="384.0" y1="72.0" x2="384.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="384.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">60%</text>
+  <line x1="460.0" y1="72.0" x2="460.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="460.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">80%</text>
+  <line x1="536.0" y1="72.0" x2="536.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="536.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">100%</text>
+  <line x1="612.0" y1="72.0" x2="612.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
+  <text x="612.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">120%</text>
   <line x1="688.0" y1="72.0" x2="688.0" y2="270.0" stroke="#e2e8f0" stroke-width="1.0"/>
   <text x="688.0" y="286.0" font-size="9.5" fill="#64748b" font-weight="normal" text-anchor="middle">140%</text>
-  <line x1="148.0" y1="72.0" x2="148.0" y2="270.0" stroke="#475569" stroke-width="1.2"/>
-  <line x1="148.0" y1="270.0" x2="688.0" y2="270.0" stroke="#475569" stroke-width="1.2"/>
-  <text x="80.0" y="101.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">Normal</text>
-  <text x="80.0" y="115.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">5400 ev/s</text>
-  <text x="140.0" y="95.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">80 MHz</text>
-  <text x="140.0" y="122.4" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">160 MHz</text>
-  <rect x="148.0" y="80.9" width="318.0" height="21.1" fill="#1e3a5f"/>
-  <rect x="466.0" y="80.9" width="6.6" height="21.1" fill="#0d9488"/>
-  <text x="478.5" y="95.2" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="start">84.1%</text>
-  <rect x="148.0" y="108.0" width="159.0" height="21.1" fill="#3b5b82"/>
-  <rect x="307.0" y="108.0" width="3.3" height="21.1" fill="#14b8a6"/>
-  <text x="316.3" y="122.4" font-size="9.5" fill="#15803d" font-weight="bold" text-anchor="start">42.1%</text>
-  <line x1="148.0" y1="138.0" x2="688.0" y2="138.0" stroke="#cbd5e1" stroke-width="0.8"/>
-  <text x="80.0" y="167.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">High Count</text>
-  <text x="80.0" y="181.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">8080 ev/s</text>
-  <text x="140.0" y="161.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">80 MHz</text>
-  <text x="140.0" y="188.4" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">160 MHz</text>
-  <rect x="148.0" y="146.9" width="330.0" height="21.1" fill="#1e3a5f"/>
-  <rect x="478.0" y="146.9" width="9.8" height="21.1" fill="#0d9488"/>
-  <text x="493.8" y="161.2" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="start">88.1%</text>
-  <rect x="148.0" y="174.0" width="165.0" height="21.1" fill="#3b5b82"/>
-  <rect x="313.0" y="174.0" width="4.9" height="21.1" fill="#14b8a6"/>
-  <text x="323.9" y="188.4" font-size="9.5" fill="#15803d" font-weight="bold" text-anchor="start">44.0%</text>
-  <line x1="148.0" y1="204.0" x2="688.0" y2="204.0" stroke="#cbd5e1" stroke-width="0.8"/>
-  <text x="80.0" y="233.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">Burst 20k/s</text>
-  <text x="80.0" y="247.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">18260 ev/s</text>
-  <text x="140.0" y="227.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">80 MHz</text>
-  <text x="140.0" y="254.4" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">160 MHz</text>
-  <rect x="148.0" y="212.9" width="386.4" height="21.1" fill="#1e3a5f"/>
-  <rect x="534.4" y="212.9" width="23.5" height="21.1" fill="#0d9488"/>
-  <text x="563.9" y="227.2" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="start">106.3%</text>
-  <rect x="148.0" y="240.0" width="193.2" height="21.1" fill="#3b5b82"/>
-  <rect x="341.2" y="240.0" width="11.7" height="21.1" fill="#14b8a6"/>
-  <text x="358.9" y="254.4" font-size="9.5" fill="#15803d" font-weight="bold" text-anchor="start">53.1%</text>
-  <line x1="533.7" y1="68.0" x2="533.7" y2="272.0" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="6,4"/>
-  <text x="533.7" y="63.0" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="middle">100% limit</text>
-  <text x="418.0" y="304.0" font-size="10" fill="#475569" font-weight="bold" text-anchor="middle">CPU Utilization (% of available cycles)</text>
-  <text x="24.0" y="306.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">Honest limit: L2 fits easily at 80 MHz (1.2-4.4%); peak 5 MSPS software L1 needs 160+ MHz M4/M7 or DMA/FPGA pre-trigger.</text>
+  <line x1="156.0" y1="72.0" x2="156.0" y2="270.0" stroke="#475569" stroke-width="1.2"/>
+  <line x1="156.0" y1="270.0" x2="688.0" y2="270.0" stroke="#475569" stroke-width="1.2"/>
+  <text x="82.0" y="101.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">Normal</text>
+  <text x="82.0" y="115.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">5400 ev/s</text>
+  <text x="148.0" y="95.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">SW Polling</text>
+  <text x="148.0" y="122.4" font-size="9" fill="#0d9488" font-weight="bold" text-anchor="end">AWD1 Gated</text>
+  <rect x="156.0" y="80.9" width="188.6" height="21.1" fill="#1e3a5f"/>
+  <rect x="344.6" y="80.9" width="6.5" height="21.1" fill="#0d9488"/>
+  <text x="357.0" y="95.2" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="start">82.4%</text>
+  <rect x="156.0" y="108.0" width="188.6" height="21.1" fill="#3b5b82"/>
+  <rect x="344.6" y="108.0" width="6.5" height="21.1" fill="#14b8a6"/>
+  <text x="357.0" y="122.4" font-size="9.5" fill="#15803d" font-weight="bold" text-anchor="start">51.3%</text>
+  <line x1="156.0" y1="138.0" x2="688.0" y2="138.0" stroke="#cbd5e1" stroke-width="0.8"/>
+  <text x="82.0" y="167.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">High Count</text>
+  <text x="82.0" y="181.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">8080 ev/s</text>
+  <text x="148.0" y="161.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">SW Polling</text>
+  <text x="148.0" y="188.4" font-size="9" fill="#0d9488" font-weight="bold" text-anchor="end">AWD1 Gated</text>
+  <rect x="156.0" y="146.9" width="249.6" height="21.1" fill="#1e3a5f"/>
+  <rect x="405.6" y="146.9" width="9.7" height="21.1" fill="#0d9488"/>
+  <text x="421.3" y="161.2" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="start">85.6%</text>
+  <rect x="156.0" y="174.0" width="249.6" height="21.1" fill="#3b5b82"/>
+  <rect x="405.6" y="174.0" width="9.7" height="21.1" fill="#14b8a6"/>
+  <text x="421.3" y="188.4" font-size="9.5" fill="#15803d" font-weight="bold" text-anchor="start">68.2%</text>
+  <line x1="156.0" y1="204.0" x2="688.0" y2="204.0" stroke="#cbd5e1" stroke-width="0.8"/>
+  <text x="82.0" y="233.0" font-size="10.5" fill="#0f172a" font-weight="bold" text-anchor="end">Burst 20k/s</text>
+  <text x="82.0" y="247.6" font-size="9" fill="#64748b" font-weight="normal" text-anchor="end">18260 ev/s</text>
+  <text x="148.0" y="227.2" font-size="9" fill="#475569" font-weight="bold" text-anchor="end">SW Polling</text>
+  <text x="148.0" y="254.4" font-size="9" fill="#0d9488" font-weight="bold" text-anchor="end">AWD1 Gated</text>
+  <rect x="156.0" y="212.9" width="377.4" height="21.1" fill="#1e3a5f"/>
+  <rect x="533.4" y="212.9" width="23.1" height="21.1" fill="#0d9488"/>
+  <text x="562.5" y="227.2" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="start">100.2%</text>
+  <rect x="156.0" y="240.0" width="377.4" height="21.1" fill="#3b5b82"/>
+  <rect x="533.4" y="240.0" width="23.1" height="21.1" fill="#14b8a6"/>
+  <text x="562.5" y="254.4" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="start">105.4%</text>
+  <line x1="536.0" y1="68.0" x2="536.0" y2="272.0" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="6,4"/>
+  <text x="536.0" y="63.0" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="middle">100% @ 80 MHz</text>
+  <text x="422.0" y="303.0" font-size="10" fill="#475569" font-weight="bold" text-anchor="middle">STM32L476RG CPU Utilization (% of 80 MHz cycles)</text>
+  <text x="24.0" y="322.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">STM32L476RG @ 80 MHz: ADC_AWD1 monitors Ch1 at 0 CPU cycles while idle; DMA1_Channel1 ping-pong feeds L1/L2 on trigger.</text>
 </svg>

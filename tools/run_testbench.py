@@ -433,6 +433,7 @@ def main() -> int:
     uart_bad = 0
     max_l2_cyc = 0
     max_l1_cps = 0.0
+    max_l1_awd1_cps = 0.0
     report_cases = []
     saved_hists: Dict[str, Dict[str, List[int]]] = {}
 
@@ -488,6 +489,7 @@ def main() -> int:
 
         max_l2_cyc = max(max_l2_cyc, cpp_sum["l2_max_cycles_est"])
         max_l1_cps = max(max_l1_cps, cpp_sum["l1_cycles_per_sample_est"])
+        max_l1_awd1_cps = max(max_l1_awd1_cps, cpp_sum.get("l1_awd1_cycles_per_sample_est", 0.0))
 
         flag_str = ",".join(got_flags) if got_flags else "-"
         if missing_flags:
@@ -541,9 +543,13 @@ def main() -> int:
             "flags_ok": f_ok,
             "l1_drop_cnt": c_sum["l1_drop_cnt"],
             "l1_cycles_per_sample_est": cpp_sum["l1_cycles_per_sample_est"],
+            "l1_awd1_cycles_per_sample_est": cpp_sum.get("l1_awd1_cycles_per_sample_est", 0.0),
+            "l1_awd1_quiet_half_frac": cpp_sum.get("l1_awd1_quiet_half_frac", 0.0),
             "l2_mean_cycles_est": cpp_sum["l2_mean_cycles_est"],
             "l2_max_cycles_est": cpp_sum["l2_max_cycles_est"],
-            "est_energy_nj_per_pulse": cpp_sum.get("est_energy_nj_per_pulse", 0.0),
+            "est_energy_nj_per_pulse": cpp_sum.get("est_energy_nj_per_pulse_ldo", cpp_sum.get("est_energy_nj_per_pulse", 0.0)),
+            "est_energy_nj_per_pulse_ldo": cpp_sum.get("est_energy_nj_per_pulse_ldo", 0.0),
+            "est_energy_nj_per_pulse_smps": cpp_sum.get("est_energy_nj_per_pulse_smps", 0.0),
             "uart_frames": uf,
             "uart_bad": ub,
             "uart_hist_match": uinfo.get("hist_match", False),
@@ -800,25 +806,40 @@ def main() -> int:
             "dmcv_fl": round(dm, 6), "drdw_pct": round(dr, 6), "dmpv_fl": round(dp, 6),
         })
 
-    # 9. Explicit CPU Load % & illustrative energy/pulse table
-    print("\n=== Estimated CPU Load % & Energy/Pulse (C++ Cortex-M4 CycleModel) ===")
-    print(f"{'Condition':<18} {'Rate(ev/s)':>11} {'L1@80M':>8} {'L2@80M':>8} {'Tot@80M':>9} {'Tot@160M':>9} {'E_L2(nJ)':>9}")
+    # 9. Explicit STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse table (Polling vs ADC_AWD1)
+    print("\n=== Estimated STM32L476RG @ 80 MHz CPU Load % & Energy/Pulse (Polling vs ADC_AWD1) ===")
+    print(f"{'Condition':<14} {'Rate(ev/s)':>10} {'Poll@80M':>9} {'AWD1_L1':>8} {'L2@80M':>7} {'AWD1_Tot@80M':>13} {'E_LDO(nJ)':>10} {'E_SMPS(nJ)':>11}")
     cpu_rows = []
     for tag in ("normal", "high_count", "burst_20k"):
         cpp_s = json.load(open(os.path.join(OUT_DIR, f"{tag}_cpp.json"), encoding="utf-8"))
         dur_s = cpp_s["samples_processed"] / 5_000_000.0
         rate = cpp_s["total_events"] / dur_s
-        l1_80 = (cpp_s["l1_cycles_per_sample_est"] / 16.0) * 100.0
+        poll_80 = (cpp_s["l1_cycles_per_sample_est"] / 16.0) * 100.0
+        awd1_l1_80 = (cpp_s["l1_awd1_cycles_per_sample_est"] / 16.0) * 100.0
         l2_80 = (cpp_s["l2_mean_cycles_est"] * rate / 80_000_000.0) * 100.0
-        tot_80 = l1_80 + l2_80
-        tot_160 = tot_80 * 0.5
-        e_nj = cpp_s.get("est_energy_nj_per_pulse", 0.0)
-        print(f"{tag:<18} {rate:>11.0f} {l1_80:>7.1f}% {l2_80:>7.1f}% {tot_80:>8.1f}% {tot_160:>8.1f}% {e_nj:>9.2f}")
+        awd1_tot_80 = awd1_l1_80 + l2_80
+        quiet_frac = cpp_s.get("l1_awd1_quiet_half_frac", 0.0)
+        e_ldo_l2 = cpp_s.get("est_energy_nj_per_pulse_ldo", 0.0)
+        e_smps_l2 = cpp_s.get("est_energy_nj_per_pulse_smps", 0.0)
+        e_ldo_tot = cpp_s.get("est_total_energy_nj_per_pulse_ldo", 0.0)
+        e_smps_tot = cpp_s.get("est_total_energy_nj_per_pulse_smps", 0.0)
+        print(f"{tag:<14} {rate:>10.0f} {poll_80:>8.1f}% {awd1_l1_80:>7.1f}% {l2_80:>6.2f}% "
+              f"{awd1_tot_80:>12.1f}% {e_ldo_l2:>10.2f} {e_smps_l2:>11.2f}")
         cpu_rows.append({
-            "tag": tag, "rate_hz": round(rate, 1),
-            "l1_pct_80mhz": round(l1_80, 2), "l2_pct_80mhz": round(l2_80, 2),
-            "total_pct_80mhz": round(tot_80, 2), "total_pct_160mhz": round(tot_160, 2),
-            "est_energy_nj_per_pulse": round(e_nj, 2),
+            "tag": tag,
+            "rate_hz": round(rate, 1),
+            "poll_pct_80mhz": round(poll_80, 2),
+            "awd1_l1_pct_80mhz": round(awd1_l1_80, 2),
+            "l2_pct_80mhz": round(l2_80, 2),
+            "awd1_total_pct_80mhz": round(awd1_tot_80, 2),
+            "quiet_half_frac": round(quiet_frac, 4),
+            "e_ldo_nj_l2": round(e_ldo_l2, 2),
+            "e_smps_nj_l2": round(e_smps_l2, 2),
+            "e_ldo_nj_total": round(e_ldo_tot, 2),
+            "e_smps_nj_total": round(e_smps_tot, 2),
+            "l1_pct_80mhz": round(awd1_l1_80, 2),
+            "total_pct_80mhz": round(awd1_tot_80, 2),
+            "est_energy_nj_per_pulse": round(e_ldo_l2, 2),
         })
 
     # 10. Summary
@@ -827,7 +848,7 @@ def main() -> int:
     print(f"Expected flag checks : {flag_pass}/{len(cases)}")
     print(f"UART CRC-16/FNV-1a   : {uart_total} total frames, {uart_bad} bad, tamper_reject={'PASS' if tamper_ok else 'FAIL'}")
     print(f"Max L2 classify cyc  : {max_l2_cyc} cycles ({max_l2_cyc / 80.0:.2f} us @ 80 MHz, limit <= 1200 cyc / 15.0 us)")
-    print(f"Peak L1 cyc/sample   : {max_l1_cps:.2f} cyc/sample (budget 16.0 @ 80 MHz, 32.0 @ 160 MHz)")
+    print(f"Peak L1 cyc/sample   : {max_l1_cps:.2f} polling / {max_l1_awd1_cps:.2f} AWD1 (budget 16.0 @ STM32L476RG 80 MHz)")
     print(f"Host data structs    : {comp_norm['fw_data_struct_bytes']} B (excl. RTOS stacks/MSP)")
     if max_l2_cyc > 1200:
         print("  [FAIL] Max L2 cycles exceeded 1,200!")
@@ -842,6 +863,7 @@ def main() -> int:
         "uart_tamper_test_ok": tamper_ok,
         "max_l2_cycles_est": max_l2_cyc,
         "max_l1_cycles_per_sample_est": max_l1_cps,
+        "max_l1_awd1_cycles_per_sample_est": max_l1_awd1_cps,
         "cases": report_cases,
         "histograms": saved_hists,
         "baseline_vs_hybrid": comp_rows,

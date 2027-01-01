@@ -645,6 +645,109 @@ int main(void) {
         }
     }
 
+    /* 15. STM32L4 ADC_AWD1-assisted Layer 1 fast-path */
+    {
+        Layer1Config cfg;
+        Layer1State l1;
+        PulseEventRing ring;
+        AdcSamplePair buf[HP_DMA_HALF_SAMPLES];
+        PulseEvent ev;
+        uint32_t i;
+        uint32_t exp_sum1 = 0u, exp_sum2 = 0u;
+        int sec15_fail = 0;
+
+        cfg.maf_taps = 4u;
+        cfg.min_pulse_samples = 6u;
+        cfg.max_pulse_samples = 512u;
+        cfg.end_debounce = 4u;
+        cfg.thr_hi_min = 12u;
+        cfg.sat_level = 4080u;
+
+        layer1_init(&l1, &cfg);
+        PulseEventRing_init(&ring);
+
+        /* Warmup half (awd_triggered=0 must still run full path while idle_samples < 128) */
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = (uint16_t)(256u + (i & 1u));
+            buf[i].ch2 = (uint16_t)(256u + ((i >> 1) & 1u));
+        }
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        if (l1.total_samples != HP_DMA_HALF_SAMPLES || l1.idle_samples != HP_DMA_HALF_SAMPLES) {
+            printf("FAIL: AWD1 warmup total=%u idle=%u\n", l1.total_samples, l1.idle_samples);
+            sec15_fail++;
+        }
+
+        /* Two quiet halves (awd_triggered=0): O(1) path, MAF pre-primed with last 4 samples */
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = (uint16_t)(256u + (i & 3u));
+            buf[i].ch2 = (uint16_t)(255u + (i & 3u));
+        }
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        for (i = HP_DMA_HALF_SAMPLES - 4u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            exp_sum1 += buf[i].ch1;
+            exp_sum2 += buf[i].ch2;
+        }
+        if (l1.total_samples != 3u * HP_DMA_HALF_SAMPLES ||
+            l1.idle_samples != 3u * HP_DMA_HALF_SAMPLES ||
+            l1.maf_filled != 4u || l1.maf_idx != 0u ||
+            l1.maf_sum1 != exp_sum1 || l1.maf_sum2 != exp_sum2 ||
+            __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED) != 0u) {
+            printf("FAIL: AWD1 quiet halves total=%u idle=%u maf=%u/%u sum1=%u/%u flags=0x%x\n",
+                   l1.total_samples, l1.idle_samples, l1.maf_filled, l1.maf_idx,
+                   l1.maf_sum1, exp_sum1, __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED));
+            sec15_fail++;
+        }
+
+        /* Active half (awd_triggered=1): real 40-sample pulse must emit cleanly */
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = (uint16_t)(256u + (i & 1u));
+            buf[i].ch2 = (uint16_t)(256u + ((i >> 1) & 1u));
+        }
+        for (i = 100u; i < 140u; ++i) {
+            buf[i].ch1 = 556u; /* +300 counts */
+            buf[i].ch2 = 456u; /* +200 counts */
+        }
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 1u, &ring);
+        if (l1.total_samples != 4u * HP_DMA_HALF_SAMPLES || l1.pulses_emitted != 1u ||
+            !PulseEventRing_pop(&ring, &ev) || ev.width_samples < 38u || ev.peak_ch1 < 250u) {
+            printf("FAIL: AWD1 active pulse total=%u emitted=%u\n",
+                   l1.total_samples, l1.pulses_emitted);
+            sec15_fail++;
+        }
+
+        /* Quiet flatline half must still latch CH1_FAULT/CH2_FAULT and clear BASELINE_DRIFT_* */
+        layer1_init(&l1, &cfg);
+        PulseEventRing_init(&ring);
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = (uint16_t)(256u + (i & 1u));
+            buf[i].ch2 = (uint16_t)(256u + (i & 1u));
+        }
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        __atomic_store_n(&l1.sticky_health_flags,
+                         HP_FLG_BASELINE_DRIFT_CH1 | HP_FLG_BASELINE_DRIFT_CH2,
+                         __ATOMIC_RELAXED);
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = 256u;
+            buf[i].ch2 = 256u;
+        }
+        layer1_process_half_awd(&l1, buf, HP_DMA_HALF_SAMPLES, 0u, &ring);
+        {
+            uint32_t flg = __atomic_load_n(&l1.sticky_health_flags, __ATOMIC_RELAXED);
+            if ((flg & (HP_FLG_CH1_FAULT | HP_FLG_CH2_FAULT)) != (HP_FLG_CH1_FAULT | HP_FLG_CH2_FAULT) ||
+                (flg & (HP_FLG_BASELINE_DRIFT_CH1 | HP_FLG_BASELINE_DRIFT_CH2)) != 0u) {
+                printf("FAIL: AWD1 quiet flatline fault flags=0x%x\n", flg);
+                sec15_fail++;
+            }
+        }
+
+        if (sec15_fail == 0) {
+            printf("layer1_process_half_awd PASS (O(1) quiet + MAF prime + fault + active pulse)\n");
+        } else {
+            failures += sec15_fail;
+        }
+    }
+
     if (failures == 0) {
         printf("UNIT TESTS: ALL PASSED\n");
     }

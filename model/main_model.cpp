@@ -70,10 +70,14 @@ int main(int argc, char** argv) {
     }
 
     double mean_l2_cyc = s.cycles.l2_events ? static_cast<double>(s.cycles.l2_total_cycles) / s.cycles.l2_events : 0.0;
-    double l1_cyc_per_sample = s.samples_processed ? static_cast<double>(s.cycles.l1_total_cycles) / s.samples_processed : 0.0;
-    double est_l2_energy_nj = mean_l2_cyc * hemopulse::CycleCostParams::kEnergyNjPerCycle;
-    double l1_cyc_per_pulse = s.cycles.l2_events ? static_cast<double>(s.cycles.l1_total_cycles) / s.cycles.l2_events : 0.0;
-    double est_total_energy_nj = (mean_l2_cyc + l1_cyc_per_pulse) * hemopulse::CycleCostParams::kEnergyNjPerCycle;
+    double l1_cyc_per_sample = s.samples_processed ? static_cast<double>(s.cycles.l1_polling_cycles) / s.samples_processed : 0.0;
+    double l1_awd1_cyc_per_sample = s.samples_processed ? static_cast<double>(s.cycles.l1_awd1_cycles) / s.samples_processed : 0.0;
+    double l1_awd1_quiet_half_frac = s.cycles.l1_half_bufs ? static_cast<double>(s.cycles.l1_awd1_quiet_halfs) / s.cycles.l1_half_bufs : 0.0;
+    double est_l2_energy_nj_ldo = mean_l2_cyc * hemopulse::CycleCostParams::kLdoEnergyNjPerCycle;
+    double est_l2_energy_nj_smps = mean_l2_cyc * hemopulse::CycleCostParams::kSmpsEnergyNjPerCycle;
+    double l1_awd1_cyc_per_pulse = s.cycles.l2_events ? static_cast<double>(s.cycles.l1_awd1_cycles) / s.cycles.l2_events : 0.0;
+    double est_total_energy_nj_ldo = (mean_l2_cyc + l1_awd1_cyc_per_pulse) * hemopulse::CycleCostParams::kLdoEnergyNjPerCycle;
+    double est_total_energy_nj_smps = (mean_l2_cyc + l1_awd1_cyc_per_pulse) * hemopulse::CycleCostParams::kSmpsEnergyNjPerCycle;
 
     std::FILE* of = out_path.empty() ? stdout : std::fopen(out_path.c_str(), "w");
     if (!of) return 1;
@@ -100,9 +104,15 @@ int main(int argc, char** argv) {
         "  \"weff_ema_us_q16\": %d,\n"
         "  \"inv_gain_fl_per_cnt_q16\": %d,\n"
         "  \"l1_cycles_per_sample_est\": %.2f,\n"
+        "  \"l1_awd1_cycles_per_sample_est\": %.2f,\n"
+        "  \"l1_awd1_quiet_half_frac\": %.4f,\n"
         "  \"l2_mean_cycles_est\": %.2f,\n"
         "  \"l2_max_cycles_est\": %u,\n"
         "  \"l2_min_cycles_est\": %u,\n"
+        "  \"est_energy_nj_per_pulse_ldo\": %.2f,\n"
+        "  \"est_energy_nj_per_pulse_smps\": %.2f,\n"
+        "  \"est_total_energy_nj_per_pulse_ldo\": %.2f,\n"
+        "  \"est_total_energy_nj_per_pulse_smps\": %.2f,\n"
         "  \"est_energy_nj_per_pulse\": %.2f,\n"
         "  \"est_total_energy_nj_per_pulse\": %.2f,\n"
         "  \"rbc_hist\": ",
@@ -112,9 +122,12 @@ int main(int argc, char** argv) {
         s.bubble_count, s.active_flags, s.mcv_fl_q16, s.rdw_pct_q16,
         s.mpv_fl_q16, s.coinc_loss_pct_q16, s.weff_ema_us_q16,
         s.inv_gain_fl_per_cnt_q16,
-        l1_cyc_per_sample, mean_l2_cyc, s.cycles.l2_max_cycles,
+        l1_cyc_per_sample, l1_awd1_cyc_per_sample, l1_awd1_quiet_half_frac,
+        mean_l2_cyc, s.cycles.l2_max_cycles,
         s.cycles.l2_events ? s.cycles.l2_min_cycles : 0u,
-        est_l2_energy_nj, est_total_energy_nj);
+        est_l2_energy_nj_ldo, est_l2_energy_nj_smps,
+        est_total_energy_nj_ldo, est_total_energy_nj_smps,
+        est_l2_energy_nj_ldo, est_total_energy_nj_ldo);
     write_u32_array(of, s.rbc_hist.data(), s.rbc_hist.size());
     std::fprintf(of, ",\n  \"plt_hist\": ");
     write_u32_array(of, s.plt_hist.data(), s.plt_hist.size());

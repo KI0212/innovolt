@@ -152,10 +152,20 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
     if not rows:
         return False
 
-    w, h = 760, 320
-    lines = _svg_open(w, h, "Estimated CPU Load at 80 MHz vs 160 MHz")
-    lines.append(_svg_text(24, 28, "Estimated Cortex-M4 CPU Load: 80 MHz vs. 160 MHz", 15, TEXT, "bold"))
-    lines.append(_svg_text(24, 46, "Stacked Layer 1 (5 MSPS software capture) + Layer 2 (Q16.16 classify) from CycleModel", 10.5, MUTED))
+    has_awd1 = any(
+        (r.get("awd1_l1_pct_80mhz") is not None) or (r.get("awd1_total_pct_80mhz") is not None)
+        for r in rows
+    )
+
+    w, h = 760, 336
+    lines = _svg_open(w, h, "STM32L476RG 80 MHz CPU Load: SW Polling vs ADC_AWD1 Gated")
+    lines.append(_svg_text(24, 28, "STM32L476RG @ 80 MHz: SW Polling vs. ADC_AWD1", 15, TEXT, "bold"))
+    sub = (
+        "Stacked Layer 1 (5 MSPS capture) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
+        if has_awd1
+        else "Stacked Layer 1 (SW polling @ 5 MSPS) + Layer 2 (Q16.16 classify) from CycleModel @ 80 MHz"
+    )
+    lines.append(_svg_text(24, 46, sub, 10.2, MUTED))
 
     # Legend
     lines.append(_svg_rect(510, 18, 12, 12, NAVY, rx=2))
@@ -163,10 +173,28 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
     lines.append(_svg_rect(642, 18, 12, 12, TEAL, rx=2))
     lines.append(_svg_text(659, 28, "L2 Classify (% CPU)", 10, TEXT))
     lines.append(_svg_line(510, 41, 526, 41, CORAL, 2.0, "4,3"))
-    lines.append(_svg_text(531, 45, "100% Real-Time Ceiling", 10, CORAL, "bold"))
+    lines.append(_svg_text(531, 45, "100% Ceiling @ 80 MHz", 10, CORAL, "bold"))
 
-    px, py, pw, ph = 148, 72, 540, 198
-    max_x = max(120.0, max(float(r["total_pct_80mhz"]) for r in rows) * 1.15)
+    px, py, pw, ph = 156, 72, 532, 198
+    all_totals: List[float] = []
+    parsed_rows = []
+    for r in rows:
+        l2_80 = float(r.get("l2_pct_80mhz", 0.0))
+        poll_l1 = float(r.get("poll_l1_pct_80mhz", r.get("l1_pct_80mhz", 0.0)))
+        poll_tot = float(r.get("poll_pct_80mhz", r.get("total_pct_80mhz", poll_l1 + l2_80)))
+        all_totals.append(poll_tot)
+
+        awd_l1_raw = r.get("awd1_l1_pct_80mhz")
+        awd_tot_raw = r.get("awd1_total_pct_80mhz")
+        if has_awd1 and (awd_l1_raw is not None or awd_tot_raw is not None):
+            awd_l1 = float(awd_l1_raw) if awd_l1_raw is not None else max(0.0, float(awd_tot_raw) - l2_80)
+            awd_tot = float(awd_tot_raw) if awd_tot_raw is not None else (awd_l1 + l2_80)
+            all_totals.append(awd_tot)
+            parsed_rows.append((r, poll_l1, l2_80, poll_tot, awd_l1, awd_tot))
+        else:
+            parsed_rows.append((r, poll_l1, l2_80, poll_tot, None, None))
+
+    max_x = max(120.0, max(all_totals) * 1.15)
     max_x = math.ceil(max_x / 20.0) * 20.0
 
     lines.append(_svg_rect(px, py, pw, ph, PANEL_BG, GRID, 1, 3))
@@ -178,53 +206,62 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
     lines.append(_svg_line(px, py, px, py + ph, AXIS, 1.2))
     lines.append(_svg_line(px, py + ph, px + pw, py + ph, AXIS, 1.2))
 
-    n = len(rows)
+    n = len(parsed_rows)
     group_h = ph / n
     bar_h = min(22.0, group_h * 0.32)
 
-    for i, r in enumerate(rows):
+    for i, (r, poll_l1, l2_80, poll_tot, awd_l1, awd_tot) in enumerate(parsed_rows):
         gy_top = py + i * group_h
         if i > 0:
             lines.append(_svg_line(px, gy_top, px + pw, gy_top, "#cbd5e1", 0.8))
 
-        l1_80 = float(r["l1_pct_80mhz"])
-        l2_80 = float(r["l2_pct_80mhz"])
-        tot_80 = float(r["total_pct_80mhz"])
-        l1_160 = l1_80 * 0.5
-        l2_160 = l2_80 * 0.5
-        tot_160 = float(r["total_pct_160mhz"])
-
         label = f"{_short_tag(r['tag'])}"
-        sub = f"{r['rate_hz']:.0f} ev/s"
-        lines.append(_svg_text(px - 68, gy_top + group_h * 0.44, label, 10.5, TEXT, "bold", "end"))
-        lines.append(_svg_text(px - 68, gy_top + group_h * 0.66, sub, 9, MUTED, anchor="end"))
+        sub_ev = f"{r['rate_hz']:.0f} ev/s"
+        lines.append(_svg_text(px - 74, gy_top + group_h * 0.44, label, 10.5, TEXT, "bold", "end"))
+        lines.append(_svg_text(px - 74, gy_top + group_h * 0.66, sub_ev, 9, MUTED, anchor="end"))
 
-        y80 = gy_top + group_h * 0.5 - bar_h - 3
-        y160 = gy_top + group_h * 0.5 + 3
+        if awd_l1 is not None and awd_tot is not None:
+            y_poll = gy_top + group_h * 0.5 - bar_h - 3
+            y_awd = gy_top + group_h * 0.5 + 3
 
-        lines.append(_svg_text(px - 8, y80 + bar_h * 0.68, "80 MHz", 9, AXIS, "bold", "end"))
-        lines.append(_svg_text(px - 8, y160 + bar_h * 0.68, "160 MHz", 9, MUTED, anchor="end"))
+            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "SW Polling", 9, AXIS, "bold", "end"))
+            lines.append(_svg_text(px - 8, y_awd + bar_h * 0.68, "AWD1 Gated", 9, TEAL, "bold", "end"))
 
-        w1_80 = (l1_80 / max_x) * pw
-        w2_80 = (l2_80 / max_x) * pw
-        lines.append(_svg_rect(px, y80, w1_80, bar_h, NAVY))
-        lines.append(_svg_rect(px + w1_80, y80, w2_80, bar_h, TEAL))
-        tcol = CORAL if tot_80 > 100.0 else TEXT
-        lines.append(_svg_text(px + w1_80 + w2_80 + 6, y80 + bar_h * 0.68, f"{tot_80:.1f}%", 9.5, tcol, "bold"))
+            w1_p = (poll_l1 / max_x) * pw
+            w2_p = (l2_80 / max_x) * pw
+            lines.append(_svg_rect(px, y_poll, w1_p, bar_h, NAVY))
+            lines.append(_svg_rect(px + w1_p, y_poll, w2_p, bar_h, TEAL))
+            tcol_p = CORAL if poll_tot > 100.0 else TEXT
+            lines.append(_svg_text(px + w1_p + w2_p + 6, y_poll + bar_h * 0.68, f"{poll_tot:.1f}%", 9.5, tcol_p, "bold"))
 
-        w1_160 = (l1_160 / max_x) * pw
-        w2_160 = (l2_160 / max_x) * pw
-        lines.append(_svg_rect(px, y160, w1_160, bar_h, "#3b5b82"))
-        lines.append(_svg_rect(px + w1_160, y160, w2_160, bar_h, "#14b8a6"))
-        lines.append(_svg_text(px + w1_160 + w2_160 + 6, y160 + bar_h * 0.68, f"{tot_160:.1f}%", 9.5, GREEN, "bold"))
+            w1_a = (awd_l1 / max_x) * pw
+            w2_a = (l2_80 / max_x) * pw
+            lines.append(_svg_rect(px, y_awd, w1_a, bar_h, "#3b5b82"))
+            lines.append(_svg_rect(px + w1_a, y_awd, w2_a, bar_h, "#14b8a6"))
+            tcol_a = CORAL if awd_tot > 100.0 else GREEN
+            lines.append(_svg_text(px + w1_a + w2_a + 6, y_awd + bar_h * 0.68, f"{awd_tot:.1f}%", 9.5, tcol_a, "bold"))
+        else:
+            y_poll = gy_top + (group_h - bar_h) * 0.5
+            lines.append(_svg_text(px - 8, y_poll + bar_h * 0.68, "SW Polling", 9, AXIS, "bold", "end"))
+            w1_p = (poll_l1 / max_x) * pw
+            w2_p = (l2_80 / max_x) * pw
+            lines.append(_svg_rect(px, y_poll, w1_p, bar_h, NAVY))
+            lines.append(_svg_rect(px + w1_p, y_poll, w2_p, bar_h, TEAL))
+            tcol_p = CORAL if poll_tot > 100.0 else TEXT
+            lines.append(_svg_text(px + w1_p + w2_p + 6, y_poll + bar_h * 0.68, f"{poll_tot:.1f}%", 9.5, tcol_p, "bold"))
 
-    # 100% ceiling line on top
+    # 100% real-time ceiling @ 80 MHz line on top
     x100 = px + (100.0 / max_x) * pw
     lines.append(_svg_line(x100, py - 4, x100, py + ph + 2, CORAL, 2.0, "6,4"))
-    lines.append(_svg_text(x100, py - 9, "100% limit", 9.5, CORAL, "bold", "middle"))
+    lines.append(_svg_text(x100, py - 9, "100% @ 80 MHz", 9.5, CORAL, "bold", "middle"))
 
-    lines.append(_svg_text(px + pw / 2, py + ph + 34, "CPU Utilization (% of available cycles)", 10, AXIS, "bold", "middle"))
-    lines.append(_svg_text(24, 306, "Honest limit: L2 fits easily at 80 MHz (1.2-4.4%); peak 5 MSPS software L1 needs 160+ MHz M4/M7 or DMA/FPGA pre-trigger.", 9, MUTED))
+    lines.append(_svg_text(px + pw / 2, py + ph + 33, "STM32L476RG CPU Utilization (% of 80 MHz cycles)", 10, AXIS, "bold", "middle"))
+    foot = (
+        "STM32L476RG @ 80 MHz: ADC_AWD1 monitors Ch1 at 0 CPU cycles while idle; DMA1_Channel1 ping-pong feeds L1/L2 on trigger."
+        if has_awd1
+        else "STM32L476RG @ 80 MHz: Legacy report lacks awd1_* keys — showing SW polling only (ADC_AWD1 adds 0-cycle idle gating)."
+    )
+    lines.append(_svg_text(24, 322, foot, 9, MUTED))
     _write_svg(out_path, lines)
     return True
 

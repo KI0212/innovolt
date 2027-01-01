@@ -239,6 +239,16 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
         uint32_t chunk = std::min(kHalfBufSamples, n_total - off);
         uint16_t min1 = 0xFFFFu, max1 = 0u, min2 = 0xFFFFu, max2 = 0u;
         uint32_t sat1_h = 0u, sat2_h = 0u;
+        const uint64_t half_l1_start = out.cycles.l1_total_cycles;
+        const bool awd_idle_warmed = (state == 0u && idle_samples >= 128u);
+        const int32_t awd_bl1 = bl1_q16 >> 16;
+        /* Hardware AWD1 watches raw unfiltered 12-bit ADC samples, so use 2x the
+         * MAF-4 thr_hi (e.g. +-24 counts ~= 4.3 sigma raw @ sigma=5.5, still below
+         * 3 fL PLTs at 30 counts). Matches stm32l4_awd1_set_window() at boot. */
+        const int32_t awd_thr = static_cast<int32_t>(thr_hi) * 2;
+        const int32_t awd_lo = (awd_bl1 > awd_thr) ? (awd_bl1 - awd_thr) : 0;
+        const int32_t awd_hi = awd_bl1 + awd_thr;
+        bool awd_triggered = false;
         out.cycles.l1_half_bufs++;
         out.cycles.l1_total_cycles += CycleCostParams::kL1HalfBufIsr;
 
@@ -246,6 +256,9 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             uint32_t i = off + k;
             uint16_t r1 = samples[i].ch1;
             uint16_t r2 = samples[i].ch2;
+            if (static_cast<int32_t>(r1) >= awd_hi || static_cast<int32_t>(r1) <= awd_lo) {
+                awd_triggered = true;
+            }
             min1 = std::min(min1, r1); max1 = std::max(max1, r1);
             min2 = std::min(min2, r2); max2 = std::max(max2, r2);
             if (r1 >= sat_level_) sat1_h++;
@@ -410,12 +423,20 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
             if (sat1_h >= 4u && (health_flags & kFlgFault1) == 0u) health_flags |= kFlgSat1;
             if (sat2_h >= 4u && (health_flags & kFlgFault2) == 0u) health_flags |= kFlgSat2;
         }
+        const uint64_t half_polling_cyc = out.cycles.l1_total_cycles - half_l1_start;
+        if (!awd_idle_warmed || awd_triggered) {
+            out.cycles.l1_awd1_cycles += half_polling_cyc;
+        } else {
+            out.cycles.l1_awd1_cycles += CycleCostParams::kL1Awd1QuietHalf;
+            out.cycles.l1_awd1_quiet_halfs++;
+        }
         // Snapshot half-buffer health flags on events drained after this DMA half (matches main_host.c).
         for (size_t eidx = raw_events.size(); eidx > 0u; --eidx) {
             if (raw_events[eidx - 1u].l1_health_at_drain != 0xFFFFFFFFu) break;
             raw_events[eidx - 1u].l1_health_at_drain = health_flags;
         }
     }
+    out.cycles.l1_polling_cycles = out.cycles.l1_total_cycles;
     if (state != 0u) {
         cur.flags |= kEvfTruncEnd;
         emit();

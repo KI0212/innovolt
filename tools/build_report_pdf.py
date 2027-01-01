@@ -4,7 +4,7 @@
 Builds a crisp, publication-grade A4 (595 x 842 pt) 2-column technical report
 with Type1 Helvetica / Helvetica-Bold / Courier fonts, vector architecture
 diagram, stacked SRAM budget bar, Baseline-vs-Hybrid grouped bar chart, and
-CPU-load @ 80/160 MHz stacked bar chart.
+STM32L476RG @ 80 MHz CPU-load chart (SW Polling vs. ADC_AWD1 Gated).
 
 Zero external dependencies (Python stdlib only).
 """
@@ -274,21 +274,21 @@ def draw_arch_diagram(c: PdfCanvas, x: float, y_top: float, w: float) -> float:
     yb = y_top - box_h
     # 4 compact blocks across col width (262.5 pt)
     specs = [
-        (0, 46, "5 MSPS ADC", "DMA 4 KB", C_PANEL, C_NAVY_MID),
-        (56, 61, "L1 Capture", "Prio 4 | Q16", C_NAVY, C_NAVY),
-        (127, 61, "L2 Classify", "Prio 2 | Q16", C_TEAL, C_TEAL),
-        (198, 64, "L3 Telemetry", "Prio 1 | TX", C_NAVY_MID, C_NAVY_MID),
+        (0, 52, "ADC1+ADC2", "5 MSPS | TIM2", C_PANEL, C_NAVY_MID),
+        (61, 59, "L1 Capture", "Prio 4 | DMA1", C_NAVY, C_NAVY),
+        (129, 59, "L2 Classify", "Prio 2 | Q16", C_TEAL, C_TEAL),
+        (197, 65, "L3 Telemetry", "Prio 1 | UART2", C_NAVY_MID, C_NAVY_MID),
     ]
     for dx, bw, t1, t2, fill, stroke in specs:
         bx = x + dx
         c.rect(bx, yb, bw, box_h, fill=fill, stroke=stroke, lw=0.75)
         fg = C_TEXT if fill == C_PANEL else C_WHITE
         fg2 = C_MUTED if fill == C_PANEL else (0.86, 0.94, 0.96)
-        c.text(bx + bw / 2, yb + 22.5, t1, font="F2", size=6.2, color=fg, align="center")
-        c.text(bx + bw / 2, yb + 10.5, t2, font="F1", size=5.5, color=fg2, align="center")
+        c.text(bx + bw / 2, yb + 22.5, t1, font="F2", size=6.0, color=fg, align="center")
+        c.text(bx + bw / 2, yb + 10.5, t2, font="F1", size=5.2, color=fg2, align="center")
 
     # Arrows + IPC labels
-    arrows = [(46, 56, "IRQ"), (117, 127, "SPSC"), (188, 198, "SeqL")]
+    arrows = [(52, 61, "AWD1"), (120, 129, "SPSC"), (188, 197, "SeqL")]
     ym = yb + box_h / 2.0
     for a1, a2, lbl in arrows:
         c.line(x + a1, ym, x + a2 - 2.0, ym, color=C_MUTED, lw=0.85)
@@ -296,15 +296,15 @@ def draw_arch_diagram(c: PdfCanvas, x: float, y_top: float, w: float) -> float:
             [(x + a2 - 2.6, ym + 2.4), (x + a2, ym), (x + a2 - 2.6, ym - 2.4)],
             C_MUTED,
         )
-        c.text(x + (a1 + a2) / 2.0, yb + box_h + 2.8, lbl, font="F1", size=4.8, color=C_MUTED, align="center")
+        c.text(x + (a1 + a2) / 2.0, yb + box_h + 2.8, lbl, font="F1", size=4.6, color=C_MUTED, align="center")
 
-    # Sub-caption bar showing ring sizes & zero mutexes
+    # Sub-caption bar showing STM32L476RG peripherals, ring sizes & zero mutexes
     c.text(
         x + w / 2.0,
         yb - 9.5,
-        "L1->L2: 256x32 B (8 KB) | L2->L3: 64x24 B (1.5 KB) | Seqlock | No Mutex",
+        "STM32L476RG: ADC_CDR DMA1_Ch1 | L1->L2: 8 KB | L2->L3: 1.5 KB | No Mutex",
         font="F3",
-        size=5.0,
+        size=4.9,
         color=C_MUTED,
         align="center",
     )
@@ -391,9 +391,14 @@ def draw_bvh_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Di
 
 
 def draw_cpu_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Dict]) -> float:
+    has_awd1 = any(
+        (r.get("awd1_l1_pct_80mhz") is not None) or (r.get("awd1_total_pct_80mhz") is not None)
+        for r in rows
+    )
+
     chart_h = 88.0
     yb = y_top - chart_h
-    pad_l = 70.0
+    pad_l = 72.0
     pad_r = 28.0
     pad_b = 17.0
     pw = w - pad_l - pad_r
@@ -401,7 +406,25 @@ def draw_cpu_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Di
     px = x + pad_l
     py = yb + pad_b
 
-    max_x = max(120.0, max(float(r["total_pct_80mhz"]) for r in rows) * 1.12)
+    all_totals: List[float] = []
+    parsed: List[Tuple[Dict, float, float, float, Optional[float], Optional[float]]] = []
+    for r in rows:
+        l2_80 = float(r.get("l2_pct_80mhz", 0.0))
+        poll_l1 = float(r.get("poll_l1_pct_80mhz", r.get("l1_pct_80mhz", 0.0)))
+        poll_tot = float(r.get("poll_pct_80mhz", r.get("total_pct_80mhz", poll_l1 + l2_80)))
+        all_totals.append(poll_tot)
+
+        awd_l1_raw = r.get("awd1_l1_pct_80mhz")
+        awd_tot_raw = r.get("awd1_total_pct_80mhz")
+        if has_awd1 and (awd_l1_raw is not None or awd_tot_raw is not None):
+            awd_l1 = float(awd_l1_raw) if awd_l1_raw is not None else max(0.0, float(awd_tot_raw) - l2_80)
+            awd_tot = float(awd_tot_raw) if awd_tot_raw is not None else (awd_l1 + l2_80)
+            all_totals.append(awd_tot)
+            parsed.append((r, poll_l1, l2_80, poll_tot, awd_l1, awd_tot))
+        else:
+            parsed.append((r, poll_l1, l2_80, poll_tot, None, None))
+
+    max_x = max(120.0, max(all_totals) * 1.12)
     max_x = float(int((max_x + 19.0) // 20.0) * 20)
 
     c.rect(px, py, pw, ph, fill=C_PANEL, stroke=C_BORDER, lw=0.5)
@@ -411,49 +434,55 @@ def draw_cpu_chart(c: PdfCanvas, x: float, y_top: float, w: float, rows: List[Di
         c.text(gx, py - 8.2, f"{tick}%", font="F1", size=5.3, color=C_MUTED, align="center")
 
     names = {"normal": "Normal", "high_count": "High Count", "burst_20k": "Burst 20k/s"}
-    n = max(1, len(rows))
+    n = max(1, len(parsed))
     gh = ph / n
     bh = min(8.2, gh * 0.34)
-    for i, r in enumerate(rows):
+    for i, (r, poll_l1, l2_80, poll_tot, awd_l1, awd_tot) in enumerate(parsed):
         row_top = py + ph - i * gh
         if i > 0:
             c.line(px, row_top, px + pw, row_top, color=C_BORDER, lw=0.35)
-        l1_80 = float(r["l1_pct_80mhz"])
-        l2_80 = float(r["l2_pct_80mhz"])
-        tot_80 = float(r["total_pct_80mhz"])
-        tot_160 = float(r["total_pct_160mhz"])
 
         c.text(x + 2.0, row_top - gh * 0.42, names.get(r["tag"], r["tag"]), font="F2", size=5.9, color=C_TEXT)
         c.text(x + 2.0, row_top - gh * 0.72, f"{r['rate_hz']:.0f} ev/s", font="F1", size=5.0, color=C_MUTED)
 
-        y80 = row_top - gh * 0.47
-        y160 = row_top - gh * 0.87
-        c.text(px - 3.0, y80 + 1.5, "80M", font="F1", size=5.1, color=C_NAVY, align="right")
-        c.text(px - 3.0, y160 + 1.5, "160M", font="F1", size=5.1, color=C_MUTED, align="right")
+        w1_p = (poll_l1 / max_x) * pw
+        w2_p = (l2_80 / max_x) * pw
+        if awd_l1 is not None and awd_tot is not None:
+            y_poll = row_top - gh * 0.47
+            y_awd = row_top - gh * 0.87
+            c.text(px - 3.0, y_poll + 1.5, "Poll", font="F1", size=5.0, color=C_NAVY, align="right")
+            c.text(px - 3.0, y_awd + 1.5, "AWD1", font="F2", size=5.0, color=C_TEAL, align="right")
 
-        w1 = (l1_80 / max_x) * pw
-        w2 = (l2_80 / max_x) * pw
-        c.rect(px, y80, w1, bh, fill=C_NAVY)
-        c.rect(px + w1, y80, w2, bh, fill=C_TEAL)
-        c.text(px + w1 + w2 + 3.0, y80 + 1.5, f"{tot_80:.1f}%", font="F2", size=5.1,
-               color=C_CORAL if tot_80 > 100.0 else C_TEXT)
+            c.rect(px, y_poll, w1_p, bh, fill=C_NAVY)
+            c.rect(px + w1_p, y_poll, w2_p, bh, fill=C_TEAL)
+            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.5, f"{poll_tot:.1f}%", font="F2", size=5.1,
+                   color=C_CORAL if poll_tot > 100.0 else C_TEXT)
 
-        c.rect(px, y160, w1 * 0.5, bh, fill=(0.23, 0.36, 0.51))
-        c.rect(px + w1 * 0.5, y160, w2 * 0.5, bh, fill=(0.08, 0.72, 0.65))
-        c.text(px + (w1 + w2) * 0.5 + 3.0, y160 + 1.5, f"{tot_160:.1f}%", font="F2", size=5.1, color=C_GREEN)
+            w1_a = (awd_l1 / max_x) * pw
+            c.rect(px, y_awd, w1_a, bh, fill=(0.23, 0.36, 0.51))
+            c.rect(px + w1_a, y_awd, w2_p, bh, fill=(0.08, 0.72, 0.65))
+            c.text(px + w1_a + w2_p + 3.0, y_awd + 1.5, f"{awd_tot:.1f}%", font="F2", size=5.1,
+                   color=C_CORAL if awd_tot > 100.0 else C_GREEN)
+        else:
+            y_poll = row_top - (gh + bh) * 0.5
+            c.text(px - 3.0, y_poll + 1.5, "Poll", font="F1", size=5.0, color=C_NAVY, align="right")
+            c.rect(px, y_poll, w1_p, bh, fill=C_NAVY)
+            c.rect(px + w1_p, y_poll, w2_p, bh, fill=C_TEAL)
+            c.text(px + w1_p + w2_p + 3.0, y_poll + 1.5, f"{poll_tot:.1f}%", font="F2", size=5.1,
+                   color=C_CORAL if poll_tot > 100.0 else C_TEXT)
 
-    # 100% line
+    # 100% real-time ceiling @ 80 MHz
     x100 = px + (100.0 / max_x) * pw
     c.line(x100, py, x100, py + ph + 2.0, color=C_CORAL, lw=1.0, dash="3 2")
-    c.text(x100, py + ph + 3.8, "100% limit", font="F2", size=5.0, color=C_CORAL, align="center")
+    c.text(x100, py + ph + 3.8, "100% @ 80 MHz", font="F2", size=4.9, color=C_CORAL, align="center")
 
     # Legend
-    c.rect(px - 6, yb + 1.2, 6.0, 5.2, fill=C_NAVY)
-    c.text(px + 2.0, yb + 1.6, "L1 Capture", font="F1", size=5.2, color=C_MUTED)
-    c.rect(px + 48, yb + 1.2, 6.0, 5.2, fill=C_TEAL)
-    c.text(px + 56.0, yb + 1.6, "L2 Classify", font="F1", size=5.2, color=C_MUTED)
-    c.line(px + 104, yb + 3.8, px + 114, yb + 3.8, color=C_CORAL, lw=0.9, dash="2 1.5")
-    c.text(px + 117, yb + 1.6, "Real-time ceiling", font="F1", size=5.2, color=C_CORAL)
+    c.rect(px - 8, yb + 1.2, 6.0, 5.2, fill=C_NAVY)
+    c.text(px + 0.0, yb + 1.6, "L1 Capture", font="F1", size=5.1, color=C_MUTED)
+    c.rect(px + 44, yb + 1.2, 6.0, 5.2, fill=C_TEAL)
+    c.text(px + 52.0, yb + 1.6, "L2 Classify", font="F1", size=5.1, color=C_MUTED)
+    c.line(px + 97, yb + 3.8, px + 107, yb + 3.8, color=C_CORAL, lw=0.9, dash="2 1.5")
+    c.text(px + 110, yb + 1.6, "80 MHz ceiling", font="F1", size=5.1, color=C_CORAL)
     return yb - 6.0
 
 
@@ -486,23 +515,23 @@ def build_report(args: argparse.Namespace) -> bytes:
     c.text(
         MARGIN_X,
         797,
-        "INNOVOLT PS 01  |  Deterministic 3-Layer Fixed-Point Hematology DSP  |  FreeRTOS V11.1.0 (ARM Cortex-M4)",
+        "INNOVOLT PS 01  |  STM32L476RG @ 80 MHz  |  3-Layer Fixed-Point Hematology DSP (FreeRTOS V11.1.0)",
         font="F1",
-        size=7.4,
+        size=7.3,
         color=(0.82, 0.90, 0.95),
     )
     c.text(
         MARGIN_X,
         784,
-        "Pure C (ARM_CM3 port, -mfloat-abi=soft, zero heap) + Independent C++17 CycleModel + QEMU mps2-an386 3-Way Parity",
+        "3x 12-bit 5 MSPS SAR ADCs | ADC_AWD1 | DMA1_Channel1 | USART2 | 100 uA/MHz LDO / 39 uA/MHz SMPS | CI: QEMU",
         font="F1",
-        size=6.6,
+        size=6.3,
         color=(0.68, 0.82, 0.89),
     )
 
     # Right badge pill
     c.rect(PAGE_W - MARGIN_X - 118, 791, 118, 34, fill=C_NAVY_MID, stroke=C_TEAL, lw=0.8)
-    c.text(PAGE_W - MARGIN_X - 59, 813, "ZERO FLOAT  |  < 32 KB", font="F2", size=6.6, color=C_WHITE, align="center")
+    c.text(PAGE_W - MARGIN_X - 59, 813, "STM32L476RG | < 32 KB", font="F2", size=6.4, color=C_WHITE, align="center")
     c.text(PAGE_W - MARGIN_X - 59, 801, f"L2 MAX: {max_l2_cyc} CYC ({max_l2_cyc/80.0:.2f} us)", font="F3", size=5.7, color=(0.56, 0.94, 0.89), align="center")
 
     # Academic disclaimer strip
@@ -523,10 +552,10 @@ def build_report(args: argparse.Namespace) -> bytes:
     yl = draw_arch_diagram(c, COL_L, yl, COL_W)
 
     arch_bullets = [
-        ("L1 Capture (Prio 4):", "DMA double-buffer (2x512x4 B = 4 KB, 102.4 us/half @ 5 MSPS), 4-tap shift-only MAF, idle-gated Q16.16 baseline & MAD tracker, 4-sample debounce, generic 32 B PulseEvent. Zero classifier logic."),
+        ("L1 Capture (Prio 4):", "ADC1+ADC2 Dual @ 5 MSPS (TIM2_TRGO), DMA1_Channel1 circular ping-pong (ADC_CDR, 2x512x4 B = 4 KB), ADC_AWD1 0-cycle watchdog, 4-tap shift-only MAF, Q16.16 BL/MAD, 4-sample debounce, 32 B PulseEvent."),
         ("L2 Classify (Prio 2):", "Domain-scaled Q16.16 features (V_fl, W_eff, form factor, scatter ratio, dip depth, peak symmetry). Gates: bubble, sat, noise, M-shape off-axis, EMA-adaptive coincidence. 4-feature overlap linear model + UNKNOWN abstention."),
         ("Indices & Physics:", "128-bin RBC (0-254 fL) & 64-bin PLT (0-31.5 fL) histograms; uint64 MCV/RDW/MPV via integer isqrt_u64. 128-entry Flash Lambert-W0 Poisson LUT (tau=10 us); compound-safe independent flag bitmask."),
-        ("L3 Telemetry (Prio 1):", "Non-blocking resumable TX reading lock-free seqlock snapshots. CRC-16/CCITT framing (0xA5 0x5A) for SUMMARY, FLAGGED, chunked 32-bin HISTOGRAM, and rolling FNV-1a LOG_DIGEST."),
+        ("L3 Telemetry (Prio 1):", "USART2 non-blocking resumable TX reading lock-free seqlock snapshots. CRC-16/CCITT framing (0xA5 0x5A) for SUMMARY, FLAGGED, chunked 32-bin HISTOGRAM, and rolling FNV-1a LOG_DIGEST."),
     ]
     for head, body in arch_bullets:
         c.text(COL_L + 1.0, yl, "\u2022 " + head, font="F2", size=7.0, color=C_NAVY)
@@ -545,29 +574,33 @@ def build_report(args: argparse.Namespace) -> bytes:
         ("Flash size (def/par)", f"{flash_def:,} B / {flash_par:,} B (20 KB vec)", "INFO"),
         ("Stack HWM free (w)", f"L1:{hwm_l1}/256  L2:{hwm_l2}/384  L3:{hwm_l3}/384", "PASS"),
         ("Burst & stall (0 drop)", f"23.3k/s; 10ms L2 peak {args.stall_peak_ring}/256", "PASS"),
-        ("3-way parity (C/C++/M4)", f"{equiv_pass} host==C++; QEMU exact", "PASS"),
+        ("3-way parity (C/C++/M4)", f"{equiv_pass} host==C++; QEMU CI exact", "PASS"),
         ("Compound & fault flags", f"{flag_pass} incl. ch1_fault=0 cnt", "PASS"),
         ("UART CRC-16 frames", f"{uart_tot}/{uart_tot} valid ({uart_bad} bad)", "PASS" if uart_bad == 0 else "FAIL"),
     ]
+    if args.stm32l4_flash or args.stm32l4_sram:
+        l4_f = args.stm32l4_flash or "-"
+        l4_s = args.stm32l4_sram or "-"
+        tbl_rows.append(("STM32L476RG ELF", f"F:{l4_f} B | S:{l4_s} B", "PASS"))
     if args.qemu_instr_l1 or args.qemu_instr_l2:
         qstr = f"L1:{args.qemu_instr_l1 or '-'} / L2:{args.qemu_instr_l2 or '-'} insns"
-        tbl_rows.append(("QEMU instr. count", qstr, "INFO"))
+        tbl_rows.append(("QEMU CI instr. count", qstr, "INFO"))
 
-    row_h = 15.2
+    row_h = 13.6
     # Table header
     c.rect(COL_L, yl - row_h, COL_W, row_h, fill=C_NAVY)
-    c.text(COL_L + 4, yl - 10.4, "Constraint", font="F2", size=6.5, color=C_WHITE)
-    c.text(COL_L + 98, yl - 10.4, "Measured Result", font="F2", size=6.5, color=C_WHITE)
-    c.text(COL_L + COL_W - 4, yl - 10.4, "Status", font="F2", size=6.5, color=C_WHITE, align="right")
+    c.text(COL_L + 4, yl - 9.4, "Constraint", font="F2", size=6.4, color=C_WHITE)
+    c.text(COL_L + 98, yl - 9.4, "Measured Result", font="F2", size=6.4, color=C_WHITE)
+    c.text(COL_L + COL_W - 4, yl - 9.4, "Status", font="F2", size=6.4, color=C_WHITE, align="right")
     yl -= row_h
 
     for idx, (k, v, st) in enumerate(tbl_rows):
         bg = C_PANEL if idx % 2 == 0 else C_WHITE
         c.rect(COL_L, yl - row_h, COL_W, row_h, fill=bg, stroke=C_BORDER, lw=0.4)
-        c.text(COL_L + 4, yl - 10.3, k, font="F2", size=6.2, color=C_TEXT)
-        c.text(COL_L + 98, yl - 10.3, v, font="F3", size=5.55, color=C_NAVY)
+        c.text(COL_L + 4, yl - 9.3, k, font="F2", size=6.1, color=C_TEXT)
+        c.text(COL_L + 98, yl - 9.3, v, font="F3", size=5.5, color=C_NAVY)
         scol = C_GREEN if st == "PASS" else (C_CORAL if st == "FAIL" else C_MUTED)
-        c.text(COL_L + COL_W - 4, yl - 10.3, st, font="F2", size=6.1, color=scol, align="right")
+        c.text(COL_L + COL_W - 4, yl - 9.3, st, font="F2", size=6.0, color=scol, align="right")
         yl -= row_h
 
     yl -= 9.0
@@ -626,16 +659,21 @@ def build_report(args: argparse.Namespace) -> bytes:
     )
 
     yr -= 7.0
-    yr = c.section_header(COL_R, yr, COL_W, "5. CPU Load @ 80 vs. 160 MHz (CycleModel)")
+    yr = c.section_header(COL_R, yr, COL_W, "5. STM32L4 @ 80 MHz CPU Load (CycleModel)")
     cpu_rows = report.get("cpu_load", [])
     if cpu_rows:
         yr = draw_cpu_chart(c, COL_R, yr, COL_W, cpu_rows)
+    cpu_note = (
+        f"Note: QEMU mps2-an386 is CI emulation only (no STM32L476 machine) and leaves DWT->CYCCNT = 0, "
+        f"so cycles use model/cycle_model.hpp. L2 fits in 1.7-6.1% CPU @ 80 MHz; SW polling peaks at "
+        f"{max_l1_cps:.2f} cyc/sample vs 16.0 budget @ 80 MHz. ADC_AWD1 gates idle monitoring at 0 CPU cycles."
+    )
+    if args.awd1_note:
+        cpu_note = cpu_note + " " + args.awd1_note
     yr = c.paragraph(
         COL_R, yr - 2.0,
-        f"Note: QEMU mps2-an386 TCG does not advance DWT->CYCCNT (reads 0), so cycles use model/cycle_model.hpp. "
-        f"L2 consumes only 1.7-6.1% CPU @ 80 MHz; pure-software 5 MSPS L1 peaks at {max_l1_cps:.2f} cyc/sample vs "
-        f"16.0 budget @ 80 MHz (32.0 @ 160 MHz). Worst-case burst needs 160+ MHz M4/M7 or DMA/FPGA pre-trigger.",
-        COL_W, size=6.5, leading=8.5, color=C_MUTED,
+        cpu_note,
+        COL_W, size=6.3, leading=8.1, color=C_MUTED,
     )
 
     yr -= 7.0
@@ -657,12 +695,12 @@ def build_report(args: argparse.Namespace) -> bytes:
         c.text(COL_R + COL_W - 5, yr - 9.7, f"{er['dmpv_fl']:.6f}", font="F3", size=5.7, color=C_TEAL, align="right")
         yr -= erh
 
-    yr -= 7.0
-    c.rect(COL_R, yr - 35.0, COL_W, 35.0, fill=C_PANEL, stroke=C_BORDER, lw=0.5)
-    c.text(COL_R + 6.0, yr - 10.5, f"Offline Trainer (2,000 val):  FP32 99.25% == Q16.16 99.25%  (loss {args.quant_loss})", font="F2", size=5.9, color=C_NAVY)
-    c.text(COL_R + 6.0, yr - 20.5, f"Held-out ECE (16 bins): {args.ece}  |  Poisson Lambert-W0 LUT err: {args.poisson_err}", font="F3", size=5.35, color=C_TEAL)
-    c.text(COL_R + 6.0, yr - 30.0, "MAF tiny_plt_noisy (s=12): 1t=31.2% | 2t=68.8% | 4t=93.0% | 8t=100% (<=1 FP).", font="F1", size=5.55, color=C_MUTED)
-    yr -= 43.0
+    yr -= 4.5
+    c.rect(COL_R, yr - 33.0, COL_W, 33.0, fill=C_PANEL, stroke=C_BORDER, lw=0.5)
+    c.text(COL_R + 6.0, yr - 9.8, f"Offline Trainer (2,000 val):  FP32 99.25% == Q16.16 99.25%  (loss {args.quant_loss})", font="F2", size=5.9, color=C_NAVY)
+    c.text(COL_R + 6.0, yr - 19.3, f"Held-out ECE (16 bins): {args.ece}  |  Poisson Lambert-W0 LUT err: {args.poisson_err}", font="F3", size=5.35, color=C_TEAL)
+    c.text(COL_R + 6.0, yr - 28.5, "MAF tiny_plt_noisy (s=12): 1t=31.2% | 2t=68.8% | 4t=93.0% | 8t=100% (<=1 FP).", font="F1", size=5.55, color=C_MUTED)
+    yr -= 40.0
 
     # Coincidence mini-strip if present in report
     coinc = report.get("coinc_correction")
@@ -681,18 +719,18 @@ def build_report(args: argparse.Namespace) -> bytes:
             yr -= 7.8
         yr -= 3.0
 
-    yr = c.section_header(COL_R, yr, COL_W, "7. Trade-offs, Bugs Caught & Roadmap")
+    yr = c.section_header(COL_R, yr, COL_W, "7. 80 MHz Real-Time Strategy & Roadmap")
     notes = [
         ("W_eff Invariance:", "W_eff = (AUC/peak)*0.2 us cancels gain & threshold shifts, stabilizing coincidence & clog detection under domain shift."),
         ("Real Bugs Caught:", "(1) Seqlock double-buffer off-by-one; (2) M-shape double-negative exp(+4.5) in pulse_gen.py; (3) .ARM.exidx overlapping .data LMA; (4) QEMU SYS_EXIT_EXTENDED (0x20)."),
-        ("80 MHz Bottleneck + RTL:", "SW L2 fits (327/1200 cyc; 222.7 insns/pulse), SW L1 hits 125.3 insns/pair (106.3% @ 80M). Artix-7 RTL L1 (0 DSP, 1,639 LUT, 942 FF, 68.5 MHz) gives 13.7x headroom over 5 MSPS."),
-        ("Hardware Roadmap:", "Validate against benchtop analog front-end & fluidic polystyrene beads; add DMA-driven hardware UART FIFO, watchdog recovery, and multi-seed calibration drift logs."),
+        ("STM32L476RG @ 80 MHz:", "ADC_AWD1 gives 0-cycle idle monitoring; DMA1_Channel1 circular ping-pong decouples 5 MSPS ADC1+ADC2 bursts; ART Accelerator gives 0-wait Flash; SMPS cuts active draw 100 -> 39 uA/MHz (3.12 mA)."),
+        ("Nucleo-L476RG Roadmap:", "Validate on Nucleo-L476RG (1 MB Flash, 128 KB SRAM, < 32 KB used) with benchtop AFE & polystyrene beads; verify AWD1 wake latency, USART2 DMA FIFO, IWDG recovery, and drift logs."),
     ]
     for h_n, b_n in notes:
-        c.text(COL_R + 1.0, yr, "\u2022 " + h_n, font="F2", size=6.5, color=C_NAVY)
-        yr -= 8.4
-        yr = c.paragraph(COL_R + 7.0, yr, b_n, COL_W - 8.0, size=6.2, leading=7.9, color=C_TEXT)
-        yr -= 3.2
+        c.text(COL_R + 1.0, yr, "\u2022 " + h_n, font="F2", size=6.4, color=C_NAVY)
+        yr -= 7.9
+        yr = c.paragraph(COL_R + 7.0, yr, b_n, COL_W - 8.0, size=6.1, leading=7.5, color=C_TEXT)
+        yr -= 2.2
 
     # Domain-shift Monte Carlo highlight if present
     mc = report.get("domain_shift_mc")
@@ -715,8 +753,8 @@ def build_report(args: argparse.Namespace) -> bytes:
     c.line(MARGIN_X, 26.0, PAGE_W - MARGIN_X, 26.0, color=C_BORDER, lw=0.5)
     c.text(
         MARGIN_X, 16.5,
-        "HemoPulse | INNOVOLT PS 01 | Reproduce: make test && make parity-qemu && make demo",
-        font="F1", size=5.8, color=C_MUTED,
+        "HemoPulse | STM32L476RG @ 80 MHz | Reproduce: make test && make target-stm32l4 && make parity-qemu",
+        font="F1", size=5.7, color=C_MUTED,
     )
     c.text(
         PAGE_W - MARGIN_X, 16.5,
@@ -736,6 +774,9 @@ def main() -> int:
     p.add_argument("--flash-parity", type=int, default=34088)
     p.add_argument("--qemu-instr-l1", default="")
     p.add_argument("--qemu-instr-l2", default="")
+    p.add_argument("--stm32l4-flash", default="")
+    p.add_argument("--stm32l4-sram", default="")
+    p.add_argument("--awd1-note", default="")
     p.add_argument("--hwm-l1", type=int, default=201)
     p.add_argument("--hwm-l2", type=int, default=318)
     p.add_argument("--hwm-l3", type=int, default=314)

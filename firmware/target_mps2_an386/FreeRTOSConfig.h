@@ -1,7 +1,9 @@
 #ifndef FREERTOS_CONFIG_H
 #define FREERTOS_CONFIG_H
 
-/* Static-only, zero-heap, zero-FPU FreeRTOS configuration for HemoPulse (Cortex-M4, MPS2-AN386). */
+/* Static-only, zero-heap, zero-FPU FreeRTOS configuration for HemoPulse.
+ * Note: MPS2-AN386 (25 MHz Cortex-M4) is the QEMU CI emulation harness used to
+ * validate the STM32L476RG (80 MHz Cortex-M4) production firmware bit-exact. */
 #define configUSE_PREEMPTION                    1
 #define configUSE_PORT_OPTIMISED_TASK_SELECTION 0
 #define configUSE_TICKLESS_IDLE                 0

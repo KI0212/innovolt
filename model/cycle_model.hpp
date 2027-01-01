@@ -5,31 +5,35 @@
 
 namespace hemopulse {
 
-/* Documented ARM Cortex-M4 (Thumb-2, FPU disabled, zero-wait SRAM) cycle-cost model.
+/* Documented STM32L476RG (ARM Cortex-M4, Thumb-2, FPU disabled, 80 MHz) cycle-cost model.
  *
- * Clocks:
- *   - Reference production clock :  80.0 MHz (15 us event limit = 1,200 cycles)
- *   - Headroom clock             : 160.0 MHz (2x margin for burst / future DSP)
- *   - MPS2-AN386 QEMU target     :  25.0 MHz (functional/parity emulation clock)
+ * Target MCU:
+ *   - STM32L476RG @ 80.0 MHz (ART Accelerator 0-wait-state Flash; 15 us event limit = 1,200 cycles)
+ *   - Built-in ADC_AWD1 hardware Analog Watchdog monitors 5 MSPS stream in 0 CPU cycles
+ *   - MPS2-AN386 QEMU harness: 25.0 MHz (CI functional/parity emulation only)
  *
- * Hardware integer ops (post pure-32-bit q16_ratio_u32 refactor):
+ * Hardware integer ops (pure-32-bit q16_ratio_u32 refactor):
  *   - Zero 64-bit __aeabi_uldivmod / __aeabi_ldivmod calls in layer2_classify_event()
  *   - SMULL = 1 cyc, MLS = 1 cyc, UDIV/SDIV = 2..12 cyc (conservative 10 cyc modeled)
  *   - q16_ratio_u32 fast path (num <= 65535): 1x UDIV + shift/clamp
  *   - q16_ratio_u32 full path (num >  65535): up to 3x UDIV + 2x MLS + optional shift loop
  *
- * Illustrative datasheet-based energy estimate (NOT silicon-measured):
- *   - STM32L4-class Cortex-M4 active core @ 1.8 V, ~100 uA/MHz -> ~180 uW/MHz
- *     (STM32L4 datasheets span ~36-100 uA/MHz depending on voltage/mode/caches).
- *   - At 80 MHz: 14.4 mW -> 0.18 nJ/cycle (180 pJ/cycle).
+ * STM32L476RG datasheet (DS10198) Run-mode power constants (NOT silicon-measured):
+ *   - Internal LDO @ 3.0 V, 100 uA/MHz -> 24.000 mW @ 80 MHz -> 0.3000 nJ/cycle
+ *   - External SMPS @ 3.3 V, 39 uA/MHz -> 10.296 mW @ 80 MHz -> 0.1287 nJ/cycle
  */
 struct CycleCostParams {
-    // Reference clocks & illustrative energy parameters
+    // STM32L476RG clock & DS10198 Run-mode power constants
     static constexpr double   kRefClockMHz         = 80.0;
-    static constexpr double   kHeadroomClockMHz    = 160.0;
     static constexpr double   kQemuClockMHz        = 25.0;
-    static constexpr double   kCorePowerMwAt80MHz  = 14.4;   // illustrative: 100 uA/MHz * 1.8 V * 80 MHz
-    static constexpr double   kEnergyNjPerCycle    = kCorePowerMwAt80MHz / kRefClockMHz; // 0.18 nJ/cyc
+    static constexpr double   kLdoVoltageV         = 3.0;
+    static constexpr double   kLdoUaPerMhz         = 100.0;
+    static constexpr double   kLdoPowerMwAt80MHz   = kLdoVoltageV * kLdoUaPerMhz * kRefClockMHz * 1e-3;   // 24.0 mW
+    static constexpr double   kLdoEnergyNjPerCycle = kLdoPowerMwAt80MHz / kRefClockMHz;                    // 0.300 nJ/cyc
+    static constexpr double   kSmpsVoltageV        = 3.3;
+    static constexpr double   kSmpsUaPerMhz        = 39.0;
+    static constexpr double   kSmpsPowerMwAt80MHz  = kSmpsVoltageV * kSmpsUaPerMhz * kRefClockMHz * 1e-3; // 10.296 mW
+    static constexpr double   kSmpsEnergyNjPerCycle= kSmpsPowerMwAt80MHz / kRefClockMHz;                   // 0.1287 nJ/cyc
 
     // Layer 1 (per sample pair at 5 MSPS; Q16.16 baseline/MAD, conditional bl2 update)
     static constexpr uint32_t kL1SampleLoadMaf     = 6u;   // LDRH x2, MAF sum/shift, min/max/sat
@@ -38,6 +42,7 @@ struct CycleCostParams {
     static constexpr uint32_t kL1ActiveAccum      = 12u;  // AUC/peak/width/sat/extrema update
     static constexpr uint32_t kL1PulseEmit        = 28u;  // build 32B event + atomic SPSC push
     static constexpr uint32_t kL1HalfBufIsr       = 190u; // NVIC entry + FreeRTOS notify + half stats
+    static constexpr uint32_t kL1Awd1QuietHalf    = 220u; // DMA IRQ + 8-pt health/baseline + MAF tail prime
 
     // Layer 2 (per isolated PulseEvent, pure 32-bit UDIV — zero libgcc 64-bit div)
     static constexpr uint32_t kL2Dequeue          = 35u;  // SPSC pop + acquire/release barriers
@@ -53,7 +58,10 @@ struct CycleCostParams {
 };
 
 struct CycleStats {
-    uint64_t l1_total_cycles = 0;
+    uint64_t l1_total_cycles = 0;      // alias of polling total
+    uint64_t l1_polling_cycles = 0;    // continuous per-sample software loop @ 5 MSPS
+    uint64_t l1_awd1_cycles = 0;       // STM32L4 ADC_AWD1 hardware-gated @ 80 MHz
+    uint64_t l1_awd1_quiet_halfs = 0;  // DMA half-buffers serviced via O(1) quiet path
     uint64_t l1_idle_samples = 0;
     uint64_t l1_active_samples = 0;
     uint64_t l1_half_bufs = 0;
