@@ -123,8 +123,10 @@ def main() -> int:
 
     import random
     rng = random.Random(123)
+    first_buf_noisy = array.array("H", [max(0, min(4095, int(round(256 + rng.gauss(0.0, 0.5))))) for _ in range(2 * 512)])
     quiet_noisy = array.array("H", [max(0, min(4095, int(round(256 + rng.gauss(0.0, 0.5))))) for _ in range(2 * 20 * 512)])
     cases: list[tuple[str, array.array, int]] = [
+        ("first_buf", first_buf_noisy, 0),
         ("quiet", quiet_noisy, 0),
     ]
     for cond in ("normal", "high_count", "burst_20k"):
@@ -133,7 +135,7 @@ def main() -> int:
         arr, meta = pulse_gen.generate_stream(sp)
         cases.append((cond, arr, int(meta["true_total_events"])))
 
-    l1_prefixes = ("layer1_process_half", "process_half_", "consume_active_",
+    l1_prefixes = ("layer1_process_half", "process_half_", "warmup_blk4", "consume_active_",
                    "try_open_", "update_health_", "update_extrema", "emit_event")
     l2_prefixes = ("layer2_classify_event", "extract_features", "conf_from_margin",
                    "norm_margin_q16", "push_flagged", "record_histogram_")
@@ -218,8 +220,8 @@ def main() -> int:
 
         em_m = re.search(r"EMITTED=(\d+)", uart)
         emitted = int(em_m.group(1)) if em_m else 0
-        # Exclude one-time 128-sample boot warmup in process_half_scalar (maf_taps == 4 runs blk4 in steady state).
-        l1_ss = sum(counts.get(k, 0) for k in l1_keys if not k.startswith("process_half_scalar"))
+        # Include ALL L1 instructions including first-buffer warmup (N4 fix).
+        l1_ss = sum(counts.get(k, 0) for k in l1_keys)
         l2_tot = sum(counts.get(k, 0) for k in l2_keys)
         l1_ip = l1_ss / npairs
         l2_ie = (l2_tot / emitted) if emitted > 0 else 0.0

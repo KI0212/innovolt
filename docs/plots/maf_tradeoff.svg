@@ -59,10 +59,10 @@
   <text x="523.5" y="236.7" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">5</text>
   <text x="549.5" y="268.0" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">0</text>
   <text x="536.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="normal" text-anchor="middle">2-tap</text>
-  <rect x="587.5" y="102.8" width="22.0" height="169.2" fill="#dc2626" rx="2.0"/>
-  <rect x="613.5" y="246.9" width="22.0" height="25.1" fill="#d97706" rx="2.0"/>
-  <text x="598.5" y="98.8" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">27</text>
-  <text x="624.5" y="242.9" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">4</text>
+  <rect x="587.5" y="96.5" width="22.0" height="175.5" fill="#dc2626" rx="2.0"/>
+  <rect x="613.5" y="228.1" width="22.0" height="43.9" fill="#d97706" rx="2.0"/>
+  <text x="598.5" y="92.5" font-size="9" fill="#dc2626" font-weight="bold" text-anchor="middle">28</text>
+  <text x="624.5" y="224.1" font-size="9" fill="#d97706" font-weight="bold" text-anchor="middle">7</text>
   <text x="611.5" y="288.0" font-size="9.5" fill="#0f172a" font-weight="bold" text-anchor="middle">4-tap*</text>
   <rect x="662.5" y="228.1" width="22.0" height="43.9" fill="#dc2626" rx="2.0"/>
   <rect x="688.5" y="272.0" width="22.0" height="0.0" fill="#d97706" rx="2.0"/>

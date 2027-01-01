@@ -72,5 +72,5 @@
   <line x1="599.3" y1="68.0" x2="599.3" y2="272.0" stroke="#dc2626" stroke-width="2.0" stroke-dasharray="6,4"/>
   <text x="599.3" y="63.0" font-size="9.5" fill="#dc2626" font-weight="bold" text-anchor="middle">100% @ 80 MHz</text>
   <text x="422.0" y="303.0" font-size="10" fill="#475569" font-weight="bold" text-anchor="middle">STM32L476RG CPU Utilization (% of 80 MHz cycles)</text>
-  <text x="24.0" y="322.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">Calibrated CycleModel @ 80 MHz (see bench-load for QEMU -d exec insns: 19.8% quiet, 34.8% normal, 39.0% high, 48.9% burst_20k).</text>
+  <text x="24.0" y="322.0" font-size="9" fill="#64748b" font-weight="normal" text-anchor="start">Calibrated CycleModel @ 80 MHz (bench-load -d exec insns: buf0=25.0%, quiet=21.0%, normal=34.9%, high=39.1%, 20k=49.0%).</text>
 </svg>

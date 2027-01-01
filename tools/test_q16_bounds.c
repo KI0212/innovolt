@@ -970,6 +970,71 @@ int main(void) {
         }
     }
 
+    /* 22. End-to-end streaming reset + fast blk4 first-buffer warmup (N2 + N4) */
+    {
+        Layer1State l1; Layer2State l2; Layer3State l3;
+        Layer1Config cfg = {4u, 6u, 512u, 4u, 12u, 4080u};
+        PulseEventRing ev_ring;
+        FlaggedEventRing fl_ring;
+        AdcSamplePair buf[HP_DMA_HALF_SAMPLES];
+        PulseEvent ev;
+        ClassifyResult res;
+        uint32_t i;
+        int n4_fail = 0;
+
+        layer1_init(&l1, &cfg);
+        layer2_init(&l2, 0u);
+        layer3_init(&l3);
+        PulseEventRing_init(&ev_ring);
+        FlaggedEventRing_init(&fl_ring);
+
+        /* Put a pulse in the first buffer after index 128 -> must warm up cleanly and detect it. */
+        for (i = 0u; i < HP_DMA_HALF_SAMPLES; ++i) {
+            buf[i].ch1 = (uint16_t)(256u + ((i & 1u) ? 1u : 0u));
+            buf[i].ch2 = (uint16_t)(256u + ((i & 1u) ? 0u : 1u));
+        }
+        for (i = 200u; i < 260u; ++i) {
+            buf[i].ch1 = 1100u;
+            buf[i].ch2 = 900u;
+        }
+        layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ev_ring);
+        if (l1.idle_samples < 128u || l1.pulses_emitted != 1u ||
+            (l1.sticky_health_flags & HP_FLG_L1_OVERRUN) != 0u) {
+            printf("FAIL: N4 first-buffer warmup idle=%u emitted=%u flags=0x%x\n",
+                   l1.idle_samples, l1.pulses_emitted, l1.sticky_health_flags);
+            n4_fail++;
+        }
+
+        /* Simulate full 3-stage reset mid-stream without losing ring consistency. */
+        layer1_reset_run(&l1);
+        PulseEventRing_drain(&ev_ring);
+        layer2_reset_run(&l2);
+        FlaggedEventRing_drain(&fl_ring);
+        layer3_reset_run(&l3);
+
+        if (PulseEventRing_count(&ev_ring) != 0u || FlaggedEventRing_count(&fl_ring) != 0u ||
+            l1.idle_samples != 0u || l1.total_samples != 0u) {
+            printf("FAIL: N2/N4 post-reset state inconsistent\n");
+            n4_fail++;
+        }
+
+        /* Re-run first buffer after reset and classify cleanly. */
+        layer1_process_half(&l1, buf, HP_DMA_HALF_SAMPLES, &ev_ring);
+        while (PulseEventRing_pop(&ev_ring, &ev)) {
+            layer2_classify_event(&l2, &ev, l1.sticky_health_flags, &fl_ring, &res);
+        }
+        if (l2.rbc_count != 1u || l2.total_events != 1u) {
+            printf("FAIL: N2/N4 post-reset pulse classify rbc=%u total=%u\n",
+                   l2.rbc_count, l2.total_events);
+            n4_fail++;
+        }
+        if (n4_fail == 0) {
+            printf("N2/N4 streaming reset + fast blk4 first-buffer warmup PASS\n");
+        } else {
+            failures += n4_fail;
+        }
+    }
+
     if (failures == 0) {
         printf("UNIT TESTS: ALL PASSED\n");
     }

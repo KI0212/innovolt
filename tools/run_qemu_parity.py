@@ -531,7 +531,7 @@ def count_qemu_instructions(
     nm_out = subprocess.run(
         ["arm-none-eabi-nm", "-S", elf_path], capture_output=True, text=True, check=True
     ).stdout
-    l1_prefixes = ("layer1_process_half", "process_half_", "consume_active_",
+    l1_prefixes = ("layer1_process_half", "process_half_", "warmup_blk4", "consume_active_",
                    "try_open_", "update_health_", "update_extrema", "emit_event")
     ranges: dict[str, tuple[int, int]] = {}
     l1_keys: list[str] = []

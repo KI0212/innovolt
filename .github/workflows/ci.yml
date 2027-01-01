@@ -41,26 +41,47 @@ jobs:
       - name: Run QEMU Cortex-M4 instruction-count load benchmark
         run: python3 tools/bench_qemu_load.py
 
-      - name: Run independent hidden-generator resilience suite (known envelope limits annotated)
+      - name: Run independent hidden-generator resilience suite (known limits + regression/crash guards)
         run: |
           python3 - <<'PY'
           import re, subprocess, sys
           KNOWN_ENVELOPE_FAILS = {"2_lorentzian", "6c_coinc_tau14", "6d_coinc_tau18"}
+          MIN_SELACC = {"2_lorentzian": 68.0, "6c_coinc_tau14": 67.0, "6d_coinc_tau18": 60.0}
+          MAX_ABS_CORERR = {"6c_coinc_tau14": 20.0, "6d_coinc_tau18": 20.0}
           p = subprocess.run(["make", "hidden-test"], capture_output=True, text=True)
           print(p.stdout, end="")
           if p.stderr:
               print(p.stderr, end="", file=sys.stderr)
+          if "Summary:" not in p.stdout:
+              print("::error::hidden-test did not complete (missing Summary line — possible crash)")
+              sys.exit(1)
           fails = set()
+          selacc = {}
+          corerr = {}
           for ln in p.stdout.splitlines():
-              m = re.match(r"^(\S+)\s+.*\bFAIL\s*$", ln)
-              if m:
-                  fails.add(m.group(1))
+              m_f = re.match(r"^(\S+)\s+.*\bFAIL\s*$", ln)
+              if m_f:
+                  fails.add(m_f.group(1))
+              m_s = re.match(r"^(\S+)\s+\S+\s+\d+/\d+\s+[\d.]+%\s+([\d.]+)%", ln)
+              if m_s and m_s.group(1) in MIN_SELACC:
+                  selacc[m_s.group(1)] = float(m_s.group(2))
+              m_c = re.match(r"^(\S+)\s+\d+u\s+\d+\s+\d+\s+\d+\s+[+-]?[\d.]+%\s+([+-]?[\d.]+)%", ln)
+              if m_c and m_c.group(1) in MAX_ABS_CORERR:
+                  corerr[m_c.group(1)] = float(m_c.group(2))
           unexpected = fails - KNOWN_ENVELOPE_FAILS
           if unexpected:
               print(f"::error::Unexpected hidden-test FAIL(s): {sorted(unexpected)}")
               sys.exit(1)
+          for k, floor in MIN_SELACC.items():
+              if k not in selacc or selacc[k] < floor:
+                  print(f"::error::{k} SelAcc regressed: {selacc.get(k)} < {floor}%")
+                  sys.exit(1)
+          for k, cap in MAX_ABS_CORERR.items():
+              if k not in corerr or abs(corerr[k]) > cap:
+                  print(f"::error::{k} |CorErr| regressed: {corerr.get(k)} > {cap}%")
+                  sys.exit(1)
           if fails:
-              print(f"::warning::Known operating-envelope FAIL(s) (not hidden): {sorted(fails)}")
+              print(f"::warning::Known operating-envelope FAIL(s) within regression bounds (not hidden): {sorted(fails)}")
           elif p.returncode != 0:
               print(f"::error::hidden-test exited {p.returncode} without recognized FAIL lines")
               sys.exit(p.returncode)

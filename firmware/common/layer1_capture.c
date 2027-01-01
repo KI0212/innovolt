@@ -780,13 +780,69 @@ static void process_half_scalar(Layer1State *st, const AdcSamplePair *samples,
     update_half_health(st, n, min1, max1, min2, max2, sat1_half, sat2_half, 4u);
 }
 
+/* Fast startup/post-reset warmup for maf_taps == 4 (fixes N4):
+ * Seeds bl1/bl2/mad1 in stride-4 (~1 insn/pair instead of ~114 insns/pair in
+ * process_half_scalar()), then hands the remainder of the buffer straight to
+ * process_half_blk4() so the very first DMA half stays well under 16 cyc/pair. */
+static uint32_t warmup_blk4(Layer1State *st, const AdcSamplePair *samples, uint32_t n) {
+    uint32_t rem = 128u - st->idle_samples;
+    uint32_t take = (rem < n) ? rem : n;
+    uint32_t end = take & ~3u;
+    uint32_t i;
+    int32_t bl1_q16 = st->bl1_q16;
+    int32_t bl2_q16 = st->bl2_q16;
+    int32_t mad1_q16 = st->mad1_q16;
+
+    if (st->total_samples == 0u && end > 0u) {
+        bl1_q16 = (int32_t)samples[0].ch1 << 16;
+        bl2_q16 = (int32_t)samples[0].ch2 << 16;
+    }
+    for (i = 0u; i < end; i += 4u) {
+        int32_t y1 = (int32_t)samples[i].ch1;
+        int32_t y2 = (int32_t)samples[i].ch2;
+        int32_t d1 = y1 - (bl1_q16 >> 16);
+        int32_t ad = (d1 < 0) ? -d1 : d1;
+        bl1_q16 += ((y1 << 16) - bl1_q16) >> 2;
+        bl2_q16 += ((y2 << 16) - bl2_q16) >> 2;
+        if (st->cfg.maf_taps >= 4u) {
+            ad >>= 1;
+        }
+        mad1_q16 += ((ad << 16) - mad1_q16) >> 3;
+    }
+    st->bl1_q16 = bl1_q16;
+    st->bl2_q16 = bl2_q16;
+    st->mad1_q16 = mad1_q16;
+    {
+        int32_t est_hi = (6 * (mad1_q16 >> 12)) >> 4;
+        if (est_hi < (int32_t)st->cfg.thr_hi_min) est_hi = (int32_t)st->cfg.thr_hi_min;
+        if (est_hi > 160) est_hi = 160;
+        st->thr_hi_cur = (uint16_t)est_hi;
+        st->thr_lo_cur = (uint16_t)(est_hi >> 1);
+    }
+    st->idle_samples += end;
+    st->total_samples += end;
+    return end;
+}
+
 void layer1_process_half(Layer1State *st, const AdcSamplePair *samples,
                          uint32_t n, PulseEventRing *out_ring) {
     if (n == 0u) {
         return;
     }
-    if (st->cfg.maf_taps == 4u && st->idle_samples >= 128u && n >= 16u && (n & 3u) == 0u) {
-        process_half_blk4(st, samples, n, out_ring);
+    if (st->cfg.maf_taps == 4u && n >= 16u && (n & 3u) == 0u) {
+        uint32_t off = 0u;
+        if (st->idle_samples < 128u) {
+            off = warmup_blk4(st, samples, n);
+            if (off >= n) {
+                update_health_4pt(st, samples, n, 0u, 0u, 4u, 0u);
+                return;
+            }
+        }
+        if ((n - off) >= 16u) {
+            process_half_blk4(st, &samples[off], n - off, out_ring);
+            return;
+        }
+        process_half_scalar(st, &samples[off], n - off, out_ring);
         return;
     }
     process_half_scalar(st, samples, n, out_ring);

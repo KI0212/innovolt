@@ -351,7 +351,51 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
         out.cycles.l1_half_bufs++;
         out.cycles.l1_total_cycles += CycleCostParams::kL1HalfBufIsr;
 
-        if (maf_taps_ == 4u && idle_samples >= 128u && chunk >= 16u && (chunk & 3u) == 0u) {
+        bool used_blk4 = false;
+        uint32_t orig_off = off;
+        uint32_t orig_chunk = chunk;
+        if (maf_taps_ == 4u && chunk >= 16u && (chunk & 3u) == 0u) {
+            uint32_t warm_off = 0u;
+            if (idle_samples < 128u) {
+                uint32_t rem = 128u - idle_samples;
+                uint32_t take = std::min(rem, chunk);
+                uint32_t end = take & ~3u;
+                if (off == 0u && end > 0u) {
+                    bl1_q16 = static_cast<int32_t>(samples[0].ch1) << 16;
+                    bl2_q16 = static_cast<int32_t>(samples[0].ch2) << 16;
+                }
+                for (uint32_t w = 0u; w < end; w += 4u) {
+                    int32_t y1 = static_cast<int32_t>(samples[off + w].ch1);
+                    int32_t y2 = static_cast<int32_t>(samples[off + w].ch2);
+                    int32_t d1 = y1 - (bl1_q16 >> 16);
+                    int32_t ad = (d1 < 0 ? -d1 : d1) >> 1;
+                    bl1_q16 += ((y1 << 16) - bl1_q16) >> 2;
+                    bl2_q16 += ((y2 << 16) - bl2_q16) >> 2;
+                    mad1_q16 += ((ad << 16) - mad1_q16) >> 3;
+                }
+                int32_t est_hi = (6 * (mad1_q16 >> 12)) >> 4;
+                if (est_hi < static_cast<int32_t>(thr_hi_min_)) est_hi = static_cast<int32_t>(thr_hi_min_);
+                if (est_hi > 160) est_hi = 160;
+                thr_hi = static_cast<uint16_t>(est_hi);
+                thr_lo = static_cast<uint16_t>(est_hi >> 1);
+                idle_samples += end;
+                warm_off = end;
+            }
+            const uint32_t blk_off = off + warm_off;
+            const uint32_t blk_chunk = chunk - warm_off;
+            if (blk_chunk == 0u) {
+                continue;
+            }
+            if (blk_chunk >= 16u) {
+                used_blk4 = true;
+                off = blk_off;
+                chunk = blk_chunk;
+            } else {
+                off = blk_off;
+                chunk = blk_chunk;
+            }
+        }
+        if (used_blk4) {
             uint32_t i = 0u;
             uint32_t sat1_half = 0u, sat2_half = 0u;
             uint32_t idle_scanned = 0u;
@@ -613,6 +657,8 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                 thr_lo = static_cast<uint16_t>(est_hi >> 1);
             }
             update_health(chunk, min1, max1, min2, max2, sat1_cnt, sat2_cnt, 4u, 3u);
+            off = orig_off;
+            chunk = orig_chunk;
         } else {
             uint16_t min1 = 0xFFFFu, max1 = 0u, min2 = 0xFFFFu, max2 = 0u;
             uint32_t sat1_h = 0u, sat2_h = 0u;
@@ -700,6 +746,8 @@ ModelSummary HemoPulseModel::run_stream(const std::vector<SamplePair>& samples) 
                 }
             }
             update_health(chunk, min1, max1, min2, max2, sat1_h, sat2_h, 4u, 1u);
+            off = orig_off;
+            chunk = orig_chunk;
         }
 
         const uint64_t half_polling_cyc = out.cycles.l1_total_cycles - half_l1_start;

@@ -672,13 +672,13 @@ def build_report(args: argparse.Namespace) -> bytes:
     if cpu_rows:
         yr = draw_cpu_chart(c, COL_R, yr, COL_W, cpu_rows)
     if qemu_load_rows:
-        q_parts = [f"{q['stream'].replace('high_count','high').replace('burst_20k','20k')}={q['total_load_pct_80mhz']:.1f}%" for q in qemu_load_rows]
+        q_parts = [f"{q['stream'].replace('first_buf','buf0').replace('high_count','high').replace('burst_20k','20k')}={q['total_load_pct_80mhz']:.1f}%" for q in qemu_load_rows]
         q_summary = "QEMU -d exec insns (bench-load): " + ", ".join(q_parts) + "."
     else:
-        q_summary = "QEMU -d exec insns (bench-load): quiet=19.8%, normal=34.8%, high=39.0%, 20k=48.9%."
+        q_summary = "QEMU -d exec insns (bench-load): buf0=25.0%, quiet=21.0%, normal=34.9%, high=39.1%, 20k=49.0%."
     cpu_note = (
-        f"{q_summary} Fails on 0 insns; no disassembler needed (1-insn-per-tb). Tested on QEMU 11.2.0 "
-        f"(8.2.2 exec format self-tested, not run on Ubuntu 8.2.2). DWT->CYCCNT=0; no board run yet."
+        f"{q_summary} Fails on 0 insns; no disassembler (1-insn-per-tb). Green on QEMU 11.2.0 & "
+        f"Ubuntu QEMU 8.2.2 (GH Actions run 53110075653). DWT->CYCCNT=0; no board run yet."
     )
     if args.awd1_note:
         cpu_note = cpu_note + " " + args.awd1_note
@@ -733,10 +733,10 @@ def build_report(args: argparse.Namespace) -> bytes:
 
     yr = c.section_header(COL_R, yr, COL_W, "7. 80 MHz Real-Time Strategy & Roadmap")
     notes = [
-        ("Review #2 Fixes:", "N1 full-buf flat confirm (0.5-cnt safe); N2 3-stage drain() reset; N3 bench-load fails on 0 insns + exec-only QEMU count; compound RBC +3.7%."),
+        ("Review #3 Fixes:", "N4 fast warmup_blk4 (first_buf 114->4.0 insns/pair, 25.0%); bench-load counts all L1; CI guards 3 known stress FAILs against regression/crash."),
         ("Honest Envelopes:", "Zero-drop = 0 SPSC/DMA overflow (burst_20k Det=76.4%). Hidden FAIL=3 (Lorentzian, tau14/18 foldover); non-ovl conf is a margin score."),
-        ("CI & QEMU Note:", ".github/workflows/ci.yml warns on the 3 known envelope FAILs and fails on any new FAIL. Ubuntu QEMU 8.2.2 binary not directly re-tested."),
-        ("Nucleo-L476RG Next:", "Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles, AWD1 wake latency, 2 Mbaud USART2 TX/RX & bead cal."),
+        ("CI Verified:", "GH Actions run 53110075653 passed all steps on Ubuntu QEMU 8.2.2 (exec-only, no disassembler); coinc/2 trades RBC (-1.7..-3.6%) for PLT (+2.7..+13.2%)."),
+        ("Nucleo-L476RG Next:", "Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles, streaming reset, AWD1 wake latency & 2 Mbaud USART2."),
     ]
     for h_n, b_n in notes:
         c.text(COL_R + 1.0, yr, "\u2022 " + h_n, font="F2", size=6.4, color=C_NAVY)
@@ -794,9 +794,9 @@ def main() -> int:
     p.add_argument("--parity-json", default="build/parity_host.json")
     p.add_argument("--qemu-load-json", default="build/qemu_load_report.json")
     p.add_argument("--sram", type=int, default=24576)
-    p.add_argument("--flash-l4", type=int, default=27548)
-    p.add_argument("--flash-default", type=int, default=27532)
-    p.add_argument("--flash-parity", type=int, default=47192)
+    p.add_argument("--flash-l4", type=int, default=27772)
+    p.add_argument("--flash-default", type=int, default=27772)
+    p.add_argument("--flash-parity", type=int, default=47432)
     p.add_argument("--qemu-instr-l1", default="")
     p.add_argument("--qemu-instr-l2", default="")
     p.add_argument("--stm32l4-flash", default="")

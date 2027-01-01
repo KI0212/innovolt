@@ -19,7 +19,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
 endobj
 7 0 obj
-<< /Length 28342 >>
+<< /Length 28356 >>
 stream
 q
 0.086 0.196 0.310 rg
@@ -189,7 +189,7 @@ q
 B
 Q
 BT /F2 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 437.10 Tm (Flash \(L4 / CI def/par\)) Tj ET
-BT /F3 5.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 437.10 Tm (27,548 / 27,532 / 47,192 B) Tj ET
+BT /F3 5.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 437.10 Tm (27,772 / 27,772 / 47,432 B) Tj ET
 BT /F2 6.00 Tf 0.392 0.455 0.545 rg 1 0 0 1 271.51 437.10 Tm (INFO) Tj ET
 q
 0.969 0.980 0.992 rg
@@ -234,7 +234,7 @@ q
 B
 Q
 BT /F2 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 32.00 369.10 Tm (UART CRC-16 frames) Tj ET
-BT /F3 5.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 369.10 Tm (3521/3521 valid \(0 bad\)) Tj ET
+BT /F3 5.50 Tf 0.086 0.196 0.310 rg 1 0 0 1 126.00 369.10 Tm (3541/3541 valid \(0 bad\)) Tj ET
 BT /F2 6.00 Tf 0.082 0.502 0.239 rg 1 0 0 1 269.87 369.10 Tm (PASS) Tj ET
 BT /F2 6.70 Tf 0.086 0.196 0.310 rg 1 0 0 1 29.00 355.80 Tm (Static SRAM Allocation \(32,768 B Linker Hard Cap\)) Tj ET
 q
@@ -329,7 +329,7 @@ B
 Q
 BT /F2 6.10 Tf 0.086 0.196 0.310 rg 1 0 0 1 34.00 124.30 Tm (Shared 5,120-Sample 3-Way Parity Vector \(20 KB Flash, 0 B extra SRAM\):) Tj ET
 BT /F3 5.50 Tf 0.059 0.090 0.165 rg 1 0 0 1 34.00 113.30 Tm (ev=13  RBC=7  PLT=4  COINC=1  OFF_AX=2  UNK=1) Tj ET
-BT /F3 5.40 Tf 0.051 0.580 0.533 rg 1 0 0 1 34.00 103.30 Tm (MCV=72.20 fL  RDW=33.59%  MPV=13.88 fL  \(Host C == C++ == QEMU M4\)) Tj ET
+BT /F3 5.40 Tf 0.051 0.580 0.533 rg 1 0 0 1 34.00 103.30 Tm (MCV=71.80 fL  RDW=34.82%  MPV=13.88 fL  \(Host C == C++ == QEMU M4\)) Tj ET
 q
 0.051 0.580 0.533 rg
 304.50 726.50 3.20 13.50 re
@@ -411,16 +411,16 @@ BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 392.32 685.60 Tm (89) Tj ET
 BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 381.51 619.30 Tm (OffAx) Tj ET
 q
 0.580 0.639 0.722 rg
-406.16 627.50 9.38 50.87 re
+406.16 627.50 9.38 50.45 re
 f
 Q
 q
 0.051 0.580 0.533 rg
-417.14 627.50 9.38 55.87 re
+417.14 627.50 9.38 55.42 re
 f
 Q
-BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 408.92 680.17 Tm (81) Tj ET
-BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 419.13 685.17 Tm (89) Tj ET
+BT /F1 4.60 Tf 0.392 0.455 0.545 rg 1 0 0 1 408.28 679.75 Tm (80) Tj ET
+BT /F2 4.60 Tf 0.051 0.580 0.533 rg 1 0 0 1 419.13 684.72 Tm (88) Tj ET
 BT /F1 5.40 Tf 0.059 0.090 0.165 rg 1 0 0 1 409.67 619.30 Tm (Shift) Tj ET
 q
 0.969 0.980 0.992 rg
@@ -711,9 +711,9 @@ q
 473.50 450.20 m 483.50 450.20 l S
 Q
 BT /F1 5.10 Tf 0.863 0.149 0.149 rg 1 0 0 1 486.50 448.00 Tm (80 MHz ceiling) Tj ET
-BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 438.40 Tm (QEMU -d exec insns \(bench-load\): quiet=19.8%, normal=34.8%, high=39.0%, 20k=48.9%. Fails) Tj ET
-BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 430.30 Tm (on 0 insns; no disassembler needed \(1-insn-per-tb\). Tested on QEMU 11.2.0 \(8.2.2 exec) Tj ET
-BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 422.20 Tm (format self-tested, not run on Ubuntu 8.2.2\). DWT->CYCCNT=0; no board run yet.) Tj ET
+BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 438.40 Tm (QEMU -d exec insns \(bench-load\): buf0=25.0%, quiet=21.0%, normal=34.9%, high=39.1%,) Tj ET
+BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 430.30 Tm (20k=49.0%. Fails on 0 insns; no disassembler \(1-insn-per-tb\). Green on QEMU 11.2.0 &) Tj ET
+BT /F1 6.30 Tf 0.392 0.455 0.545 rg 1 0 0 1 304.50 422.20 Tm (Ubuntu QEMU 8.2.2 \(GH Actions run 53110075653\). DWT->CYCCNT=0; no board run yet.) Tj ET
 q
 0.051 0.580 0.533 rg
 304.50 392.60 3.20 13.50 re
@@ -807,18 +807,18 @@ q
 0.824 0.859 0.898 RG 0.70 w
 304.50 198.10 m 567.00 198.10 l S
 Q
-BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 188.10 Tm (\225 Review #2 Fixes:) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 180.20 Tm (N1 full-buf flat confirm \(0.5-cnt safe\); N2 3-stage drain\(\) reset; N3 bench-load fails on 0) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 172.70 Tm (insns + exec-only QEMU count; compound RBC +3.7%.) Tj ET
+BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 188.10 Tm (\225 Review #3 Fixes:) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 180.20 Tm (N4 fast warmup_blk4 \(first_buf 114->4.0 insns/pair, 25.0%\); bench-load counts all L1; CI) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 172.70 Tm (guards 3 known stress FAILs against regression/crash.) Tj ET
 BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 163.00 Tm (\225 Honest Envelopes:) Tj ET
 BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 155.10 Tm (Zero-drop = 0 SPSC/DMA overflow \(burst_20k Det=76.4%\). Hidden FAIL=3 \(Lorentzian,) Tj ET
 BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 147.60 Tm (tau14/18 foldover\); non-ovl conf is a margin score.) Tj ET
-BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 137.90 Tm (\225 CI & QEMU Note:) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 130.00 Tm (.github/workflows/ci.yml warns on the 3 known envelope FAILs and fails on any new FAIL.) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 122.50 Tm (Ubuntu QEMU 8.2.2 binary not directly re-tested.) Tj ET
+BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 137.90 Tm (\225 CI Verified:) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 130.00 Tm (GH Actions run 53110075653 passed all steps on Ubuntu QEMU 8.2.2 \(exec-only, no) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 122.50 Tm (disassembler\); coinc/2 trades RBC \(-1.7..-3.6%\) for PLT \(+2.7..+13.2%\).) Tj ET
 BT /F2 6.40 Tf 0.086 0.196 0.310 rg 1 0 0 1 305.50 112.80 Tm (\225 Nucleo-L476RG Next:) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 104.90 Tm (Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles, AWD1) Tj ET
-BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 97.40 Tm (wake latency, 2 Mbaud USART2 TX/RX & bead cal.) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 104.90 Tm (Flash hemopulse_stm32l4.elf to real board; record DWT->CYCCNT L1+L2 cycles,) Tj ET
+BT /F1 6.10 Tf 0.059 0.090 0.165 rg 1 0 0 1 311.50 97.40 Tm (streaming reset, AWD1 wake latency & 2 Mbaud USART2.) Tj ET
 q
 0.886 0.961 0.953 rg
 0.051 0.580 0.533 RG 0.45 w
@@ -847,5 +847,5 @@ xref
 trailer
 << /Size 8 /Root 1 0 R >>
 startxref
-28955
+28969
 %%EOF

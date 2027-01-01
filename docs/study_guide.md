@@ -130,7 +130,7 @@ Optional **50 fL reference-bead calibration (`--cal-bead`)** rescales `inv_gain_
 
 ## 6. Behavioural Model & 3-Way Verification
 
-- [hemopulse_model.cpp](../model/hemopulse_model.cpp) is an **independent C++17 re-implementation** of the entire Q16.16 Layer 1 + Layer 2 chain (it does NOT call `layer1_capture.c` or `layer2_classify.c`). **`32/32`** Host C == C++ runs match bit-exact (including histograms, mid-run `CH1_FAULT`, & CSV); **`3,521/3,521`** UART frames validate with 1-bit flip tamper rejection.
+- [hemopulse_model.cpp](../model/hemopulse_model.cpp) is an **independent C++17 re-implementation** of the entire Q16.16 Layer 1 + Layer 2 chain (it does NOT call `layer1_capture.c` or `layer2_classify.c`). **`32/32`** Host C == C++ runs match bit-exact (including histograms, mid-run `CH1_FAULT`, & CSV); **`3,541/3,541`** UART frames validate with 1-bit flip tamper rejection.
 - **Independent hidden generator** (`tools/hidden_gen_sim.py`, **`PASS=10 WARN=3 FAIL=3 INFO=2`**): triangle (`99.2–99.3%`), gamma-skew (`99.7%`), shot noise (`99.4%`), mid-run clog (`93.5%`), mid-run disconnects (`98.3–99.1%`), bead-cal shifts (`9.96→0.12 fL`, `10.45→0.19 fL`), true Poisson `τ=7/10/14/18 µs` RBC `CorErr` **`-1.7% / -9.0% / -7.8% / -6.3%`** (raw `-40.7%` to `-76.6%`). Documented envelope limits: Lorentzian heavy tails (`72.9%`), foldover `τ=14/18 µs` (`72.6% / 65.8%`, `λτ = 0.40 > 1/e`), and PLT clumps (`WARN`, `79.0%`).
 - **STM32L476RG hardware target (`firmware/target_stm32l4/`, `make target-stm32l4 && make audit-stm32l4`):** Bare-metal RM0351 target @ **80 MHz** — `ADC1+ADC2` Dual Regular Simultaneous @ `5.000 MSPS` (`TIM2_TRGO`), `DMA1_Channel1` circular ping-pong (`ADC_CDR`), 1-shot-per-half **`ADC_AWD1`** (`AWD1IE` masked until DMA swap), **`USART2` @ 2.000 Mbaud** (`BRR=40`, `2 KB TXEIE` + `64 B RXNEIE` `HP_CMD_*`), ART Accelerator 0-wait-state Flash (1 MB), `< 32 KB` static SRAM guard (out of 128 KB), `100 µA/MHz` LDO / `39 µA/MHz` SMPS!
 - [cycle_model.hpp](../model/cycle_model.hpp) is calibrated against measured QEMU Thumb-2 counts and DS10198 energy specs.
@@ -138,11 +138,12 @@ Optional **50 fL reference-bead calibration (`--cal-bead`)** rescales `inv_gain_
 
 ### Real Timing, Energy, CPU-Load & QEMU Instruction Counts (STM32L476RG @ 80 MHz)
 - **Layer 2 (`Classify_Task`):** modeled max **`380 cycles` (`4.75 µs @ 80 MHz`)** — **3.1× below** the `15 µs` (`1,200`-cycle) hard limit (`290.5–301.7 insns/ev` in `bench-load`; `268.7` non-BIST parity ELF). DS10198 datasheet-based L2 energy @ 80 MHz: **`94.0–96.8 nJ/pulse`** LDO (`24.0 mW`) / **`40.3–41.5 nJ/pulse`** SMPS (`10.3 mW`).
-- **Fast-scan Layer 1 + L2 (`tools/bench_qemu_load.py`, QEMU `-accel tcg,one-insn-per-tb=on -d exec,nochain`, NO `AWD1`, fails on 0 insns):**
-  - `quiet (σ=0.5)`: **`3.17 L1 insns/pair` (`19.8%` @ 80 MHz)**
-  - `normal`: **`5.29 L1 insns/pair` (`33.0%`) + `290.5 L2 insns/ev` (`1.8%`) = `34.8%` total**
-  - `high_count`: **`5.81 L1 insns/pair` (`36.3%`) + `293.3 L2 insns/ev` (`2.7%`) = `39.0%` total**
-  - `burst_20k`: **`7.11 L1 insns/pair` (`44.4%`) + `301.7 L2 insns/ev` (`4.4%`) = `48.9%` total**
+- **Fast-scan Layer 1 + L2 (`tools/bench_qemu_load.py`, QEMU `-accel tcg,one-insn-per-tb=on -d exec,nochain`, NO `AWD1`, incl. `first_buf`, fails on 0 insns):**
+  - `first_buf (cold boot/reset, σ=0.5)`: **`4.00 L1 insns/pair` (`25.0%` @ 80 MHz)**
+  - `quiet (σ=0.5)`: **`3.36 L1 insns/pair` (`21.0%` @ 80 MHz)**
+  - `normal`: **`5.31 L1 insns/pair` (`33.2%`) + `290.5 L2 insns/ev` (`1.8%`) = `34.9%` total**
+  - `high_count`: **`5.83 L1 insns/pair` (`36.4%`) + `293.3 L2 insns/ev` (`2.7%`) = `39.1%` total**
+  - `burst_20k`: **`7.13 L1 insns/pair` (`44.5%`) + `301.7 L2 insns/ev` (`4.4%`) = `49.0%` total**
 - **Calibrated `CycleModel` @ 80 MHz:** `normal 27.5%`, `high_count 34.7%`, `sustained_10k 35.6%`, `burst_20k 50.4%`.
 - **Pending real-hardware step:** QEMU `mps2-an386` software TCG leaves `DWT->CYCCNT = 0`, so `bench-load` counts compiled Thumb-2 instructions, not silicon cycles with Flash/pipeline stalls. `main_stm32l4.c` enables `DWT->CYCCNT` for both L1 and L2 so real cycle counts can be recorded on a physical Nucleo-L476RG.
 
@@ -172,11 +173,11 @@ Optional **50 fL reference-bead calibration (`--cal-bead`)** rescales `inv_gain_
 - **Q: What happens if a channel fails (stuck or open)?**
   Half-buffer variance/rail checks detect `CH1_FAULT` / `CH2_FAULT` immediately. On `CH1_FAULT`, firmware suppresses reported cell counts to `0` (`demo.sh` demonstrates this live); on `CH2_FAULT`, `weff_ema` stays active and clear-zone RBC/PLT counting continues safely.
 - **Q: What are the exact Flash and SRAM sizes for default vs. parity builds?**
-  **STM32L476RG (`hemopulse_stm32l4.elf`):** **`FLASH=27,548 B`**, **`SRAM=24,576/32,768 B`** (`8,192 B` free, incl. 2 KB `USART2` TX + 64 B RX rings). QEMU CI default: **`FLASH=27,532 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free). Parity ELF: **`FLASH=47,192 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free) — larger Flash only because it embeds the 5,120-sample-pair (`20 KB`) shared binary vector in `.rodata` Flash alongside boot BIST (`selftest.c`) with `0 B` extra SRAM.
+  **STM32L476RG (`hemopulse_stm32l4.elf`):** **`FLASH=27,772 B`**, **`SRAM=24,576/32,768 B`** (`8,192 B` free, incl. 2 KB `USART2` TX + 64 B RX rings). QEMU CI default: **`FLASH=27,772 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free). Parity ELF: **`FLASH=47,432 B`**, **`SRAM=22,392/32,768 B`** (`10,376 B` free) — larger Flash only because it embeds the 5,120-sample-pair (`20 KB`) shared binary vector in `.rodata` Flash alongside boot BIST (`selftest.c`) with `0 B` extra SRAM.
 - **Q: What are the key commands to reproduce everything?**
   ```bash
   make host model              # Host C + C++ model
-  make test                    # 21-section unit tests + 32-case Poisson bench + --use-awd1
+  make test                    # 22-section unit tests + 32-case Poisson bench + --use-awd1
   make audit-elf               # QEMU CI harness build + zero-float/div/SRAM ELF audit
   make target-stm32l4 audit-stm32l4  # STM32L476RG @ 80 MHz RM0351 ELF + audit
   make parity-qemu             # 3-way Host == C++ == QEMU CI (8.2.2+11.x traces)

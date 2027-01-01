@@ -258,7 +258,7 @@ def plot_cpu_load(report: Dict, out_path: str) -> bool:
 
     lines.append(_svg_text(px + pw / 2, py + ph + 33, "STM32L476RG CPU Utilization (% of 80 MHz cycles)", 10, AXIS, "bold", "middle"))
     foot = (
-        "Calibrated CycleModel @ 80 MHz (see bench-load for QEMU -d exec insns: 19.8% quiet, 34.8% normal, 39.0% high, 48.9% burst_20k)."
+        "Calibrated CycleModel @ 80 MHz (bench-load -d exec insns: buf0=25.0%, quiet=21.0%, normal=34.9%, high=39.1%, 20k=49.0%)."
         if has_awd1
         else "STM32L476RG @ 80 MHz: Legacy report lacks awd1_* keys — showing fast scan only (ADC_AWD1 adds 0-cycle idle gating)."
     )
